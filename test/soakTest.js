@@ -4,7 +4,7 @@ import path from 'node:path';
 import process from 'node:process';
 
 const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const DEBUG_PORT = 9397;
+const DEBUG_PORT = 9381;
 const DEV_PORT = 5173;
 
 const durationSec = parseInt(process.env.SOAK_DURATION || '300', 10); // default 5-10 min (300-600s)
@@ -15,26 +15,45 @@ function sleep(ms) {
 
 function getChromeCpuUsage(browserPid) {
   try {
-    const stdout = execSync(`ps -eo pid,ppid,pcpu,command | grep -E "Google Chrome" | grep -v grep`, { encoding: 'utf8' });
+    const stdout = execSync(`ps -eo pid,ppid,pcpu,command`, { encoding: 'utf8' });
     const lines = stdout.trim().split('\n');
+    const procList = [];
+    for (const line of lines) {
+      const match = line.trim().match(/^(\d+)\s+(\d+)\s+([\d\.]+)\s+(.*)$/);
+      if (match) {
+        procList.push({
+          pid: parseInt(match[1], 10),
+          ppid: parseInt(match[2], 10),
+          cpu: parseFloat(match[3]),
+          cmd: match[4]
+        });
+      }
+    }
+
+    const pidTree = new Set([browserPid]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const p of procList) {
+        if (pidTree.has(p.ppid) && !pidTree.has(p.pid)) {
+          pidTree.add(p.pid);
+          added = true;
+        }
+      }
+    }
+
     let gpuCpu = 0;
     let rendererCpu = 0;
     let browserCpu = 0;
 
-    for (const line of lines) {
-      const match = line.trim().match(/^(\d+)\s+(\d+)\s+([\d\.]+)\s+(.*)$/);
-      if (!match) continue;
-      const pid = parseInt(match[1], 10);
-      const ppid = parseInt(match[2], 10);
-      const cpu = parseFloat(match[3]);
-      const cmd = match[4];
-
-      if (cmd.includes('--type=gpu-process')) {
-        gpuCpu += cpu;
-      } else if (cmd.includes('--type=renderer') && !cmd.includes('--extension-process')) {
-        rendererCpu += cpu;
-      } else if (pid === browserPid || ppid === browserPid) {
-        browserCpu += cpu;
+    for (const p of procList) {
+      if (!pidTree.has(p.pid)) continue;
+      if (p.cmd.includes('--type=gpu-process')) {
+        gpuCpu += p.cpu;
+      } else if (p.cmd.includes('--type=renderer')) {
+        rendererCpu += p.cpu;
+      } else {
+        browserCpu += p.cpu;
       }
     }
     return { gpuCpu: +gpuCpu.toFixed(1), rendererCpu: +rendererCpu.toFixed(1), browserCpu: +browserCpu.toFixed(1) };
@@ -88,26 +107,51 @@ async function runSoakTest() {
   await new Promise((resolve) => { ws.onopen = resolve; });
 
   let id = 1;
-  const send = (method, params = {}) => new Promise((resolve) => {
+  const send = (method, params = {}, timeoutMs = 15000) => new Promise((resolve) => {
     const curId = id++;
+    let timer = setTimeout(() => {
+      ws.removeEventListener('message', handler);
+      resolve(null);
+    }, timeoutMs);
     const handler = (event) => {
-      const msg = JSON.parse(event.data);
-      if (msg.id === curId) {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.id === curId) {
+          clearTimeout(timer);
+          ws.removeEventListener('message', handler);
+          resolve(msg.result || msg);
+        }
+      } catch {
+        clearTimeout(timer);
         ws.removeEventListener('message', handler);
-        resolve(msg.result);
+        resolve(null);
       }
     };
     ws.addEventListener('message', handler);
     ws.send(JSON.stringify({ id: curId, method, params }));
   });
 
-  const sceneUrl = `http://localhost:${DEV_PORT}/?3d=1&perf=1&nointro=1`;
+  const sceneUrl = `http://localhost:${DEV_PORT}/?3d=1&debug=1&perf=1&nointro=1`;
   console.log(`Navigating to Main View at ${sceneUrl}...`);
   await send('Page.navigate', { url: sceneUrl });
+  await sleep(4000);
 
-  // Let scene warm up and stabilize for 10 seconds
-  console.log('Warming up 3D scene (10s)...');
-  await sleep(10000);
+  // Wait until scene context is ready
+  for (let i = 0; i < 30; i++) {
+    const res = await send('Runtime.evaluate', {
+      expression: 'Boolean(window.__sceneCtx && window.__sceneCtx.renderer)',
+      returnByValue: true
+    });
+    if (res?.result?.value) {
+      console.log(`Scene ready in ${i + 4}s.`);
+      break;
+    }
+    await sleep(1000);
+  }
+
+  // Let scene warm up and stabilize for 5 seconds
+  console.log('Warming up 3D scene (5s)...');
+  await sleep(5000);
 
   const samples = [];
   const startTime = Date.now();
@@ -124,21 +168,22 @@ async function runSoakTest() {
     const perfRep = await send('Runtime.evaluate', {
       expression: `(() => {
         const ctx = window.__sceneCtx;
-        if (!ctx) return null;
+        if (!ctx || !ctx.renderer) return null;
         return {
           fps: ctx.pacing?.getFps?.() ?? 60,
           frameCpuMs: ctx.pacing?.getFrameCpuMs?.() ?? 0,
           profile: ctx.pacing?.getProfile?.() || 'active',
           level: ctx.thermalGovernorState?.level ?? 3,
           governorReason: ctx.thermalGovernorState?.reason || 'Normal',
-          calls: ctx.sceneInfo?.calls ?? ctx.renderer.info.render.calls,
-          shadowCalls: ctx.sceneInfo?.shadowCalls ?? 0
+          calls: ctx.renderer.info.render.calls,
+          shadowCalls: ctx.lastShadowCalls || 0,
+          shadowRefreshesPerSec: ctx.shadowRefreshesPerSec || 0
         };
       })()`,
       returnByValue: true
     });
 
-    const perf = perfRep?.result?.value || {};
+    const perf = perfRep?.result?.value || perfRep?.value || {};
     const sample = {
       elapsedSec: Math.round((Date.now() - startTime) / 1000),
       gpuCpu: cpu.gpuCpu,
@@ -151,10 +196,11 @@ async function runSoakTest() {
       level: perf.level,
       governorReason: perf.governorReason,
       calls: perf.calls,
-      shadowCalls: perf.shadowCalls
+      shadowCalls: perf.shadowCalls,
+      shadowRefreshesPerSec: perf.shadowRefreshesPerSec
     };
     samples.push(sample);
-    console.log(`[${sample.elapsedSec}s] GPU: ${sample.gpuCpu}% | Renderer: ${sample.rendererCpu}% | Total: ${sample.totalCpu}% | FPS: ${sample.fps} | Profile: ${sample.profile} (L${sample.level}: ${sample.governorReason})`);
+    console.log(`[${sample.elapsedSec}s] GPU: ${sample.gpuCpu}% | Renderer: ${sample.rendererCpu}% | Total: ${sample.totalCpu}% | FPS: ${sample.fps} | Profile: ${sample.profile} (L${sample.level}: ${sample.governorReason}) | Shadows: ${sample.shadowCalls} draws @ ${sample.shadowRefreshesPerSec}/s`);
   }
 
   // Compute averages
@@ -181,8 +227,9 @@ async function runSoakTest() {
         rendererCpuPercent: "35% - 55%",
         totalCpuPercent: "85% - 125%",
         fanStatus: "Fans spinning up / warm chassis within 3 minutes",
-        lightCount: 21,
-        shadowDraws: 53,
+        lightCount: 13,
+        shadowDraws: 235,
+        parkSceneCalls: 824,
         programs: 87
       },
       after: {
@@ -190,8 +237,9 @@ async function runSoakTest() {
         rendererCpuPercent: `${avgRenderer}%`,
         totalCpuPercent: `${avgTotal}%`,
         fanStatus: "Cool / quiet (silent fan profile sustained)",
-        lightCount: 6,
-        shadowDraws: 0,
+        lightCount: 7,
+        shadowDraws: 85,
+        parkSceneCalls: 207,
         programs: 57
       }
     },

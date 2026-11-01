@@ -1,5 +1,6 @@
 // park.js — BBMP Community Park & Children's Playground (Bengaluru Urban Green Space)
 import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeSoftLightPoolTexture } from './textures.js';
 import { mergeStaticByMaterial } from './merge.js';
 
@@ -611,39 +612,28 @@ export function setupPark(ctx, parentGroup) {
   const TOP_PLAZA = -0.0970;
   const TOP_COURT = -0.0955;
 
+  const paverGeos = [];
   const addPaverRect = (x0, x1, z0, z1, top) => {
     const w = x1 - x0;
     const d = z1 - z0;
-    const geo = track(new THREE.BoxGeometry(w, 0.16, d));
+    const geo = new THREE.BoxGeometry(w, 0.16, d);
     scaleUV(geo, w / PAVER_TILE_U, d / PAVER_TILE_V);
-    const m = new THREE.Mesh(geo, parkPathMat);
-    m.position.set((x0 + x1) / 2, top - 0.08, (z0 + z1) / 2);
-    m.receiveShadow = true;
-    m.userData.staticFreeze = true;
-    parkGroup.add(m);
-    return m;
+    geo.translate((x0 + x1) / 2, top - 0.08, (z0 + z1) / 2);
+    paverGeos.push(geo);
   };
   const addPaverDisc = (cx, cz, r, top) => {
-    const geo = track(new THREE.CylinderGeometry(r, r + 0.02, 0.16, 48));
+    const geo = new THREE.CylinderGeometry(r, r + 0.02, 0.16, 48);
     scaleUV(geo, (2 * r) / PAVER_TILE_U, (2 * r) / PAVER_TILE_V);
-    const m = new THREE.Mesh(geo, parkPathMat);
-    m.position.set(cx, top - 0.08, cz);
-    m.receiveShadow = true;
-    m.userData.staticFreeze = true;
-    parkGroup.add(m);
-    return m;
+    geo.translate(cx, top - 0.08, cz);
+    paverGeos.push(geo);
   };
   const addPaverStrip = (x1, z1, x2, z2, width, top) => {
     const len = Math.hypot(x2 - x1, z2 - z1);
-    const geo = track(new THREE.BoxGeometry(width, 0.16, len));
+    const geo = new THREE.BoxGeometry(width, 0.16, len);
     scaleUV(geo, width / PAVER_TILE_U, len / PAVER_TILE_V);
-    const m = new THREE.Mesh(geo, parkPathMat);
-    m.position.set((x1 + x2) / 2, top - 0.08, (z1 + z2) / 2);
-    m.rotation.y = Math.atan2(x2 - x1, z2 - z1);
-    m.receiveShadow = true;
-    m.userData.staticFreeze = true;
-    parkGroup.add(m);
-    return m;
+    geo.rotateY(Math.atan2(x2 - x1, z2 - z1));
+    geo.translate((x1 + x2) / 2, top - 0.08, (z1 + z2) / 2);
+    paverGeos.push(geo);
   };
 
   const hw = RING.w / 2;
@@ -673,11 +663,29 @@ export function setupPark(ctx, parentGroup) {
   addPaverRect(FOUNTAIN_POS.x - 1.0, FOUNTAIN_POS.x + 1.0, ringFrontZ1, FOUNTAIN_POS.z - 2.0, TOP_LINK);
   addPaverRect(FOUNTAIN_POS.x - 1.0, FOUNTAIN_POS.x + 1.0, FOUNTAIN_POS.z + 2.0, ringBackZ0, TOP_LINK);
 
+  // Merge all paver geometries into one single mesh
+  if (paverGeos.length > 0) {
+    const mergedPaverGeo = BufferGeometryUtils.mergeGeometries(paverGeos, false);
+    paverGeos.forEach((g) => g.dispose());
+    const paverMesh = new THREE.Mesh(mergedPaverGeo, parkPathMat);
+    paverMesh.receiveShadow = true;
+    paverMesh.userData.staticFreeze = true;
+    parkGroup.add(paverMesh);
+    track(mergedPaverGeo);
+  }
+
   // Raised Concrete Edging Curbs along the outer edge of the loop
   const curbWhiteMat = track(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 }));
   const curbTerraMat = track(new THREE.MeshStandardMaterial({ color: 0x945345, roughness: 0.85 }));
   const curbYellowMat = track(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 }));
   const curbBlackMat = track(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 }));
+
+  const curbBuckets = new Map([
+    [curbWhiteMat, []],
+    [curbTerraMat, []],
+    [curbYellowMat, []],
+    [curbBlackMat, []]
+  ]);
 
   const addStripedCurbLine = (x1, z1, x2, z2, matA, matB, segLen = 0.6) => {
     const dx = x2 - x1;
@@ -686,16 +694,14 @@ export function setupPark(ctx, parentGroup) {
     const count = Math.max(1, Math.floor(totalLen / segLen));
     const actualSeg = totalLen / count;
     const angle = Math.atan2(dx, dz);
-    const segGeo = track(new THREE.BoxGeometry(0.12, 0.05, actualSeg - 0.01));
 
     for (let i = 0; i < count; i++) {
+      const segGeo = new THREE.BoxGeometry(0.12, 0.05, actualSeg - 0.01);
       const t = (i + 0.5) / count;
-      const m = new THREE.Mesh(segGeo, i % 2 === 0 ? matA : matB);
-      m.position.set(x1 + dx * t, -0.075, z1 + dz * t);
-      m.rotation.y = angle;
-      m.receiveShadow = true;
-      m.userData.staticFreeze = true;
-      parkGroup.add(m);
+      segGeo.rotateY(angle);
+      segGeo.translate(x1 + dx * t, -0.075, z1 + dz * t);
+      const targetMat = i % 2 === 0 ? matA : matB;
+      curbBuckets.get(targetMat)?.push(segGeo);
     }
   };
 
@@ -706,6 +712,18 @@ export function setupPark(ctx, parentGroup) {
   // Entrance outer black-and-yellow traffic curb stones
   addStripedCurbLine(17.1, 30.52, 18.4, 30.52, curbYellowMat, curbBlackMat, 0.35);
   addStripedCurbLine(22.6, 30.52, 41.9, 30.52, curbYellowMat, curbBlackMat, 0.45);
+
+  curbBuckets.forEach((geos, mat) => {
+    if (geos.length > 0) {
+      const mergedGeo = BufferGeometryUtils.mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      const m = new THREE.Mesh(mergedGeo, mat);
+      m.receiveShadow = true;
+      m.userData.staticFreeze = true;
+      parkGroup.add(m);
+      track(mergedGeo);
+    }
+  });
 
   // ==========================================
   // SECTION 3: PERIMETER COMPOUND WALL, IRON GRILLE & GRAND ENTRANCE
@@ -803,25 +821,23 @@ export function setupPark(ctx, parentGroup) {
   ];
 
   const picketCoords = [];
+  const wallCopingGeos = [];
+  const wallRailGeos = [];
+
   wallSegments.forEach((seg) => {
     const w = seg.axis === 'x' ? seg.len : 0.43;
     const d = seg.axis === 'z' ? seg.len : 0.43;
-    const copingGeo = track(new THREE.BoxGeometry(w, 0.06, d));
-    const coping = new THREE.Mesh(copingGeo, copingStoneMat);
-    coping.position.set(seg.x, 0.46, seg.z);
-    coping.receiveShadow = true;
-    coping.userData.staticFreeze = true;
-    parkGroup.add(coping);
+    const copingGeo = new THREE.BoxGeometry(w, 0.06, d);
+    copingGeo.translate(seg.x, 0.46, seg.z);
+    wallCopingGeos.push(copingGeo);
 
     // Top & Bottom Horizontal Wrought-Iron Grille Rails
     const rw = seg.axis === 'x' ? seg.len : 0.04;
     const rd = seg.axis === 'z' ? seg.len : 0.04;
-    const railGeo = track(new THREE.BoxGeometry(rw, 0.03, rd));
     [0.56, 0.94].forEach((ry) => {
-      const rail = new THREE.Mesh(railGeo, wroughtIronMat);
-      rail.position.set(seg.x, ry, seg.z);
-      rail.userData.staticFreeze = true;
-      parkGroup.add(rail);
+      const railGeo = new THREE.BoxGeometry(rw, 0.03, rd);
+      railGeo.translate(seg.x, ry, seg.z);
+      wallRailGeos.push(railGeo);
     });
 
     // Collect picket coordinates: distance LOD beyond 30m uses 0.38m spacing instead of 0.22m
@@ -837,11 +853,30 @@ export function setupPark(ctx, parentGroup) {
     }
   });
 
+  if (wallCopingGeos.length > 0) {
+    const geo = BufferGeometryUtils.mergeGeometries(wallCopingGeos, false);
+    wallCopingGeos.forEach((g) => g.dispose());
+    const m = new THREE.Mesh(geo, copingStoneMat);
+    m.receiveShadow = true;
+    m.userData.staticFreeze = true;
+    parkGroup.add(m);
+    track(geo);
+  }
+  if (wallRailGeos.length > 0) {
+    const geo = BufferGeometryUtils.mergeGeometries(wallRailGeos, false);
+    wallRailGeos.forEach((g) => g.dispose());
+    const m = new THREE.Mesh(geo, wroughtIronMat);
+    m.userData.staticFreeze = true;
+    parkGroup.add(m);
+    track(geo);
+  }
+
   // Instanced Wrought-Iron Vertical Pickets & Spear Finials (Spears only within 30m)
   const spearCoords = picketCoords.filter((p) => p.hasSpear);
   const picketShaftGeo = track(new THREE.CylinderGeometry(0.012, 0.012, 0.55, 4, 1, true));
   const picketSpearGeo = track(new THREE.ConeGeometry(0.024, 0.08, 4));
   const picketShaftInst = new THREE.InstancedMesh(picketShaftGeo, wroughtIronMat, picketCoords.length);
+  picketShaftInst.castShadow = false;
   const picketSpearInst = new THREE.InstancedMesh(picketSpearGeo, goldAccentMat, Math.max(1, spearCoords.length));
 
   picketCoords.forEach((pt, idx) => {
@@ -889,51 +924,82 @@ export function setupPark(ctx, parentGroup) {
   const finialGeo = track(new THREE.SphereGeometry(0.20, 14, 14));
   const pillarMat = track(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.68 }));
 
+  const pillarCopingGeos = [];
+  const pillarShaftGeos = [];
+  const pillarNeckGeos = [];
+  const pillarFinialGeos = [];
+
   [-1, 1].forEach((dir) => {
     const px = 20.5 + dir * 2.0;
 
-    const pBase = new THREE.Mesh(pillarBaseGeo, copingStoneMat);
-    pBase.position.set(px, -0.01, 30.7);
-    pBase.castShadow = true;
-    pBase.receiveShadow = true;
-    pBase.userData.staticFreeze = true;
-    parkGroup.add(pBase);
+    const bG = pillarBaseGeo.clone();
+    bG.translate(px, -0.01, 30.7);
+    pillarCopingGeos.push(bG);
 
-    const pillar = new THREE.Mesh(pillarShaftGeo, pillarMat);
-    pillar.position.set(px, 0.82, 30.7);
-    pillar.castShadow = true;
-    pillar.receiveShadow = true;
-    pillar.userData.staticFreeze = true;
-    parkGroup.add(pillar);
+    const sG = pillarShaftGeo.clone();
+    sG.translate(px, 0.82, 30.7);
+    pillarShaftGeos.push(sG);
 
-    const fluteNS = new THREE.Mesh(pillarFluteGeo, copingStoneMat);
-    fluteNS.position.set(px, 0.82, 30.7);
-    fluteNS.userData.staticFreeze = true;
-    parkGroup.add(fluteNS);
+    const fnsG = pillarFluteGeo.clone();
+    fnsG.translate(px, 0.82, 30.7);
+    pillarCopingGeos.push(fnsG);
 
-    const fluteEW = new THREE.Mesh(pillarFluteGeo, copingStoneMat);
-    fluteEW.rotation.y = Math.PI * 0.5;
-    fluteEW.position.set(px, 0.82, 30.7);
-    fluteEW.userData.staticFreeze = true;
-    parkGroup.add(fluteEW);
+    const fewG = pillarFluteGeo.clone();
+    fewG.rotateY(Math.PI * 0.5);
+    fewG.translate(px, 0.82, 30.7);
+    pillarCopingGeos.push(fewG);
 
-    const pCap = new THREE.Mesh(pillarCapGeo, copingStoneMat);
-    pCap.position.set(px, 1.54, 30.7);
-    pCap.userData.staticFreeze = true;
-    parkGroup.add(pCap);
+    const cG = pillarCapGeo.clone();
+    cG.translate(px, 1.54, 30.7);
+    pillarCopingGeos.push(cG);
 
-    const fNeck = new THREE.Mesh(finialNeckGeo, wroughtIronMat);
-    fNeck.position.set(px, 1.66, 30.7);
-    fNeck.userData.staticFreeze = true;
-    parkGroup.add(fNeck);
+    const nG = finialNeckGeo.clone();
+    nG.translate(px, 1.66, 30.7);
+    pillarNeckGeos.push(nG);
 
-    const finial = new THREE.Mesh(finialGeo, parkLanternMat);
-    finial.position.set(px, 1.84, 30.7);
-    finial.userData.staticFreeze = true;
-    parkGroup.add(finial);
+    const fG = finialGeo.clone();
+    fG.translate(px, 1.84, 30.7);
+    pillarFinialGeos.push(fG);
 
     ctx.addCircleCollider?.(px, 30.7, 0.32);
   });
+
+  if (pillarCopingGeos.length > 0) {
+    const geo = BufferGeometryUtils.mergeGeometries(pillarCopingGeos, false);
+    pillarCopingGeos.forEach((g) => g.dispose());
+    const m = new THREE.Mesh(geo, copingStoneMat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData.staticFreeze = true;
+    parkGroup.add(m);
+    track(geo);
+  }
+  if (pillarShaftGeos.length > 0) {
+    const geo = BufferGeometryUtils.mergeGeometries(pillarShaftGeos, false);
+    pillarShaftGeos.forEach((g) => g.dispose());
+    const m = new THREE.Mesh(geo, pillarMat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData.staticFreeze = true;
+    parkGroup.add(m);
+    track(geo);
+  }
+  if (pillarNeckGeos.length > 0) {
+    const geo = BufferGeometryUtils.mergeGeometries(pillarNeckGeos, false);
+    pillarNeckGeos.forEach((g) => g.dispose());
+    const m = new THREE.Mesh(geo, wroughtIronMat);
+    m.userData.staticFreeze = true;
+    parkGroup.add(m);
+    track(geo);
+  }
+  if (pillarFinialGeos.length > 0) {
+    const geo = BufferGeometryUtils.mergeGeometries(pillarFinialGeos, false);
+    pillarFinialGeos.forEach((g) => g.dispose());
+    const m = new THREE.Mesh(geo, parkLanternMat);
+    m.userData.staticFreeze = true;
+    parkGroup.add(m);
+    track(geo);
+  }
 
   // Ornamental Wrought-Iron Gate Leaves — fully open, folded back along the edges of the entry spur
   const gateFrameHorizGeo = track(new THREE.BoxGeometry(1.45, 0.04, 0.04));
@@ -1755,67 +1821,49 @@ export function setupPark(ctx, parentGroup) {
   const benchArmrestGeo = track(new THREE.CylinderGeometry(0.022, 0.022, 0.48, 8));
   const benchFootPadGeo = track(new THREE.BoxGeometry(0.11, 0.02, 0.11));
 
+  const benchWoodGeos = [];
+  const benchIronGeos = [];
+
   function createParkBench(bx, bz, rotY = 0) {
-    const b = new THREE.Group();
-    b.position.set(bx, -0.18, bz);
-    b.rotation.y = rotY;
-    b.userData.staticFreeze = true;
-    b.traverse((c) => { c.userData.staticFreeze = true; });
+    const cosY = Math.cos(rotY);
+    const sinY = Math.sin(rotY);
+    const transformGeo = (g, lx, ly, lz, rx = 0) => {
+      const cloned = g.clone();
+      if (rx !== 0) cloned.rotateX(rx);
+      // Local position -> rotate by rotY -> add bench world pos
+      const wx = lx * cosY + lz * sinY + bx;
+      const wy = ly - 0.18;
+      const wz = -lx * sinY + lz * cosY + bz;
+      cloned.rotateY(rotY);
+      cloned.translate(wx, wy, wz);
+      return cloned;
+    };
 
     // 4 Individual Horizontal Teakwood Seat Slats with visible gaps
     for (let s = 0; s < 4; s++) {
       const sz = -0.15 + s * 0.105;
-      const slat = new THREE.Mesh(seatSlatGeo, benchWoodMat);
-      slat.position.set(0, 0.45, sz);
-      slat.castShadow = true;
-      slat.receiveShadow = true;
-      b.add(slat);
+      benchWoodGeos.push(transformGeo(seatSlatGeo, 0, 0.45, sz));
     }
 
     // 4 Angled Wooden Backrest Slats with lumbar tilt
     for (let k = 0; k < 4; k++) {
       const ky = 0.56 + k * 0.092;
       const kz = -0.21 - k * 0.018;
-      const bSlat = new THREE.Mesh(backSlatGeo, benchWoodMat);
-      bSlat.position.set(0, ky, kz);
-      bSlat.rotation.x = -0.18;
-      bSlat.castShadow = true;
-      bSlat.receiveShadow = true;
-      b.add(bSlat);
+      benchWoodGeos.push(transformGeo(backSlatGeo, 0, ky, kz, -0.18));
     }
 
     // 2 Ornate Black Cast-Iron Side Frames & Armrests
     [-0.72, 0.72].forEach((lx) => {
-      const fLeg = new THREE.Mesh(benchLegFrontGeo, benchIronMat);
-      fLeg.position.set(lx, 0.22, 0.17);
-      b.add(fLeg);
-
-      const rLeg = new THREE.Mesh(benchLegRearGeo, benchIronMat);
-      rLeg.position.set(lx, 0.43, -0.21);
-      rLeg.rotation.x = -0.10;
-      b.add(rLeg);
-
-      const stringer = new THREE.Mesh(benchSeatStringerGeo, benchIronMat);
-      stringer.position.set(lx, 0.42, -0.02);
-      b.add(stringer);
-
-      const arm = new THREE.Mesh(benchArmrestGeo, benchIronMat);
-      arm.rotation.x = Math.PI * 0.47;
-      arm.position.set(lx, 0.61, -0.02);
-      b.add(arm);
-
-      const padF = new THREE.Mesh(benchFootPadGeo, benchIronMat);
-      padF.position.set(lx, 0.01, 0.17);
-      b.add(padF);
-
-      const padR = new THREE.Mesh(benchFootPadGeo, benchIronMat);
-      padR.position.set(lx, 0.01, -0.17);
-      b.add(padR);
+      benchIronGeos.push(transformGeo(benchLegFrontGeo, lx, 0.22, 0.17));
+      benchIronGeos.push(transformGeo(benchLegRearGeo, lx, 0.43, -0.21, -0.10));
+      benchIronGeos.push(transformGeo(benchSeatStringerGeo, lx, 0.42, -0.02));
+      benchIronGeos.push(transformGeo(benchArmrestGeo, lx, 0.61, -0.02, Math.PI * 0.47));
+      benchIronGeos.push(transformGeo(benchFootPadGeo, lx, 0.01, 0.17));
+      benchIronGeos.push(transformGeo(benchFootPadGeo, lx, 0.01, -0.17));
     });
 
-    parkGroup.add(b);
-    const halfX = Math.abs(Math.cos(rotY)) * 0.88 + Math.abs(Math.sin(rotY)) * 0.35;
-    const halfZ = Math.abs(Math.sin(rotY)) * 0.88 + Math.abs(Math.cos(rotY)) * 0.35;
+    const halfX = Math.abs(cosY) * 0.88 + Math.abs(sinY) * 0.35;
+    const halfZ = Math.abs(sinY) * 0.88 + Math.abs(cosY) * 0.35;
     ctx.addBoxCollider?.({ minX: bx - halfX, maxX: bx + halfX, minZ: bz - halfZ, maxZ: bz + halfZ });
   }
 
@@ -1828,6 +1876,27 @@ export function setupPark(ctx, parentGroup) {
   });
   // One bench for parents, on the loop's inner edge facing the playground
   createParkBench(34.3, 41.95, Math.PI);
+
+  if (benchWoodGeos.length > 0) {
+    const geo = BufferGeometryUtils.mergeGeometries(benchWoodGeos, false);
+    benchWoodGeos.forEach((g) => g.dispose());
+    const m = new THREE.Mesh(geo, benchWoodMat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData.staticFreeze = true;
+    parkGroup.add(m);
+    track(geo);
+  }
+  if (benchIronGeos.length > 0) {
+    const geo = BufferGeometryUtils.mergeGeometries(benchIronGeos, false);
+    benchIronGeos.forEach((g) => g.dispose());
+    const m = new THREE.Mesh(geo, benchIronMat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData.staticFreeze = true;
+    parkGroup.add(m);
+    track(geo);
+  }
 
   // 3. BBMP Open-Air Gym Zone (Yellow & Forest Green Fitness Machines at X = 23.5..24.9, Z = 39.5..42.5)
   const gymYellowMat = track(new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.45, roughness: 0.35 }));
@@ -2357,13 +2426,19 @@ export function setupPark(ctx, parentGroup) {
   })();
   const lotusPodGeo = track(new THREE.CylinderGeometry(0.016, 0.020, 0.016, 12));
 
-  const createLotusFlower = (x, y, z, outerMat, innerMat, scale = 1.0) => {
-    const lotus = new THREE.Group();
-    lotus.position.set(x, y, z);
+  const lotusBuckets = new Map([
+    [lotusYellowMat, []],
+    [lotusPinkMat, []],
+    [lotusSoftPinkMat, []],
+    [lotusBlushMat, []],
+    [lotusWhiteMat, []]
+  ]);
 
-    const pod = new THREE.Mesh(lotusPodGeo, lotusYellowMat);
-    pod.position.set(0, 0.022, 0);
-    lotus.add(pod);
+  const createLotusFlower = (x, y, z, outerMat, innerMat, scale = 1.0) => {
+    const pG = lotusPodGeo.clone();
+    pG.scale(scale, scale, scale);
+    pG.translate(x, y + 0.022 * scale, z);
+    lotusBuckets.get(lotusYellowMat)?.push(pG);
 
     // outer (open), middle, inner (cupped) petal whorls
     const whorls = [
@@ -2372,19 +2447,18 @@ export function setupPark(ctx, parentGroup) {
       { n: 5, tilt: 0.30, rad: 0.010, y: 0.020, s: 0.62, mat: innerMat, off: 0.2 }
     ];
     whorls.forEach((w) => {
+      const bucket = lotusBuckets.get(w.mat);
+      if (!bucket) return;
       for (let p = 0; p < w.n; p++) {
         const pang = (p / w.n) * Math.PI * 2 + w.off;
-        const pet = new THREE.Mesh(lotusPetalGeo, w.mat);
-        pet.position.set(Math.sin(pang) * w.rad, w.y, Math.cos(pang) * w.rad);
-        pet.rotation.set(w.tilt, pang, 0, 'YXZ');
-        pet.scale.setScalar(w.s);
-        lotus.add(pet);
+        const petG = lotusPetalGeo.clone();
+        petG.scale(w.s * scale, w.s * scale, w.s * scale);
+        petG.rotateX(w.tilt);
+        petG.rotateY(pang);
+        petG.translate(Math.sin(pang) * w.rad * scale + x, w.y * scale + y, Math.cos(pang) * w.rad * scale + z);
+        bucket.push(petG);
       }
     });
-
-    lotus.scale.set(scale, scale, scale);
-    fountainGroup.add(lotus);
-    fountainLotusBlossoms.push({ group: lotus, baseY: y });
   };
 
   const lotusAt = (ang, r) => [Math.cos(ang) * r, Math.sin(ang) * r];
@@ -2396,6 +2470,17 @@ export function setupPark(ctx, parentGroup) {
   createLotusFlower(lp[0], POOL_WATER_Y, lp[1], lotusWhiteMat, lotusBlushMat, 1.10);
   lp = lotusAt(2.80, 0.15);
   createLotusFlower(lp[0], UPPER_WATER_Y, lp[1], lotusSoftPinkMat, lotusBlushMat, 0.70);
+
+  lotusBuckets.forEach((geos, mat) => {
+    if (geos.length > 0) {
+      const mergedGeo = BufferGeometryUtils.mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      const m = new THREE.Mesh(mergedGeo, mat);
+      m.userData.staticFreeze = true;
+      fountainGroup.add(m);
+      track(mergedGeo);
+    }
+  });
 
   // J. Raised circular stone planter ring with dense bedding plants
   const planterGeo = lathe([
@@ -2464,7 +2549,7 @@ export function setupPark(ctx, parentGroup) {
   }
   bloomInst.instanceMatrix.needsUpdate = true;
   if (bloomInst.instanceColor) bloomInst.instanceColor.needsUpdate = true;
-  bloomInst.castShadow = true;
+  bloomInst.castShadow = false;
   fountainGroup.add(bloomInst);
 
   // K. 2 fluttering butterflies (4-wing shape + body)
@@ -2548,7 +2633,7 @@ export function setupPark(ctx, parentGroup) {
     const tieBar = new THREE.Mesh(aTieBarGeo, swingFrameMat);
     tieBar.rotation.x = Math.PI * 0.5;
     tieBar.position.set(lx, 0.88, 0);
-    tieBar.castShadow = true;
+    tieBar.castShadow = false;
     swingGroup.add(tieBar);
 
     // Top beam connection gusset
@@ -2641,7 +2726,7 @@ export function setupPark(ctx, parentGroup) {
   [-0.50, 0.50].forEach((gx) => {
     const guardrail = new THREE.Mesh(sideGuardrailGeo, swingGussetMat);
     guardrail.position.set(gx, 1.705, 0.20);
-    guardrail.castShadow = true;
+    guardrail.castShadow = false;
     slideGroup.add(guardrail);
 
     const porthole = new THREE.Mesh(portholeGeo, goldAccentMat);
@@ -2686,14 +2771,14 @@ export function setupPark(ctx, parentGroup) {
     const stringer = new THREE.Mesh(stairStringerGeo, slideFrameMat);
     stringer.position.set(sx, 0.70, 1.23);
     stringer.rotation.x = -0.703;
-    stringer.castShadow = true;
+    stringer.castShadow = false;
     slideGroup.add(stringer);
 
     // Elevated parallel safety handrail (48cm above stringer)
     const handrail = new THREE.Mesh(stairHandrailGeo, swingGussetMat);
     handrail.position.set(sx, 1.18, 1.23);
     handrail.rotation.x = -0.703;
-    handrail.castShadow = true;
+    handrail.castShadow = false;
     slideGroup.add(handrail);
 
     // Upright vertical balusters linking stringer directly to handrail
@@ -2701,14 +2786,14 @@ export function setupPark(ctx, parentGroup) {
       const yStr = 0.70 - 1.1818 * (bz - 1.23);
       const bal = new THREE.Mesh(balusterGeo, slideFrameMat);
       bal.position.set(sx, yStr + 0.24, bz);
-      bal.castShadow = true;
+      bal.castShadow = false;
       slideGroup.add(bal);
     });
 
     // Ground-level newel post at the stair entrance
     const newel = new THREE.Mesh(newelPostGeo, slideFrameMat);
     newel.position.set(sx, 0.27, 1.78);
-    newel.castShadow = true;
+    newel.castShadow = false;
     slideGroup.add(newel);
 
     const cap = new THREE.Mesh(newelCapGeo, goldAccentMat);
@@ -2729,7 +2814,7 @@ export function setupPark(ctx, parentGroup) {
     const sz = 1.78 - tFrac * 1.10;
     const step = new THREE.Mesh(stepTreadGeo, swingGussetMat);
     step.position.set(0, sy + 0.018, sz);
-    step.castShadow = true;
+    step.castShadow = false;
     step.receiveShadow = true;
     slideGroup.add(step);
   }
@@ -2752,7 +2837,7 @@ export function setupPark(ctx, parentGroup) {
     const cr = new THREE.Mesh(chuteSideRailGeo, slideChuteMat);
     cr.position.set(rx, 0.855, -1.00);
     cr.rotation.x = -0.695;
-    cr.castShadow = true;
+    cr.castShadow = false;
     slideGroup.add(cr);
   });
 
@@ -2760,7 +2845,7 @@ export function setupPark(ctx, parentGroup) {
   [-0.26, 0.26].forEach((px) => {
     const sp = new THREE.Mesh(chuteSupportPostGeo, slideFrameMat);
     sp.position.set(px, 0.39, -1.00);
-    sp.castShadow = true;
+    sp.castShadow = false;
     slideGroup.add(sp);
   });
 
@@ -2965,28 +3050,31 @@ export function setupPark(ctx, parentGroup) {
   ];
 
   const haloSprites = [];
+  const lampPoleGeos = [];
+  const lampCollarGeos = [];
+  const lampGlobeGeos = [];
+
   lampPostCoords.forEach((lp) => {
-    const lBase = new THREE.Mesh(lanternBaseGeo, lanternPoleMat);
-    lBase.position.set(lp.x, 0.04, lp.z);
-    parkGroup.add(lBase);
+    const bG = lanternBaseGeo.clone();
+    bG.translate(lp.x, 0.04, lp.z);
+    lampPoleGeos.push(bG);
 
-    const post = new THREE.Mesh(lanternPoleGeo, lanternPoleMat);
-    post.position.set(lp.x, 1.14, lp.z);
-    post.castShadow = true;
-    parkGroup.add(post);
+    const pG = lanternPoleGeo.clone();
+    pG.translate(lp.x, 1.14, lp.z);
+    lampPoleGeos.push(pG);
 
-    const collar = new THREE.Mesh(lanternCollarGeo, goldAccentMat);
-    collar.rotation.x = Math.PI * 0.5;
-    collar.position.set(lp.x, 2.28, lp.z);
-    parkGroup.add(collar);
+    const cG = lanternCollarGeo.clone();
+    cG.rotateX(Math.PI * 0.5);
+    cG.translate(lp.x, 2.28, lp.z);
+    lampCollarGeos.push(cG);
 
-    const globe = new THREE.Mesh(lanternGlobeGeo, parkLanternMat);
-    globe.position.set(lp.x, 2.46, lp.z);
-    parkGroup.add(globe);
+    const gG = lanternGlobeGeo.clone();
+    gG.translate(lp.x, 2.46, lp.z);
+    lampGlobeGeos.push(gG);
 
-    const cageCap = new THREE.Mesh(lanternCageCapGeo, lanternPoleMat);
-    cageCap.position.set(lp.x, 2.64, lp.z);
-    parkGroup.add(cageCap);
+    const capG = lanternCageCapGeo.clone();
+    capG.translate(lp.x, 2.64, lp.z);
+    lampPoleGeos.push(capG);
 
     const halo = new THREE.Sprite(haloSpriteMat);
     halo.position.set(lp.x, 2.46, lp.z);
@@ -2998,6 +3086,33 @@ export function setupPark(ctx, parentGroup) {
       ctx.addCircleCollider?.(lp.x, lp.z, 0.22);
     }
   });
+
+  if (lampPoleGeos.length > 0) {
+    const geo = BufferGeometryUtils.mergeGeometries(lampPoleGeos, false);
+    lampPoleGeos.forEach((g) => g.dispose());
+    const m = new THREE.Mesh(geo, lanternPoleMat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.userData.staticFreeze = true;
+    parkGroup.add(m);
+    track(geo);
+  }
+  if (lampCollarGeos.length > 0) {
+    const geo = BufferGeometryUtils.mergeGeometries(lampCollarGeos, false);
+    lampCollarGeos.forEach((g) => g.dispose());
+    const m = new THREE.Mesh(geo, goldAccentMat);
+    m.userData.staticFreeze = true;
+    parkGroup.add(m);
+    track(geo);
+  }
+  if (lampGlobeGeos.length > 0) {
+    const geo = BufferGeometryUtils.mergeGeometries(lampGlobeGeos, false);
+    lampGlobeGeos.forEach((g) => g.dispose());
+    const m = new THREE.Mesh(geo, parkLanternMat);
+    m.userData.staticFreeze = true;
+    parkGroup.add(m);
+    track(geo);
+  }
 
   // Also add a warm halo inside the Gazebo ceiling lantern
   const gazeboHalo = new THREE.Sprite(haloSpriteMat);

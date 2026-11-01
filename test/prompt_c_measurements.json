@@ -1,0 +1,79 @@
+{
+  "street_view": {
+    "fps": 60,
+    "frameCpuMs": 734.1,
+    "totalCalls": 407,
+    "sceneCalls": 322,
+    "shadowCalls": 85,
+    "triangles": 810257,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 0,
+    "pacingProfile": "active"
+  },
+  "preset1_couple": {
+    "fps": 37,
+    "frameCpuMs": 2.89,
+    "totalCalls": 284,
+    "sceneCalls": 185,
+    "shadowCalls": 99,
+    "triangles": 558178,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 6,
+    "pacingProfile": "idle"
+  },
+  "preset2_espresso": {
+    "fps": 34,
+    "frameCpuMs": 4.24,
+    "totalCalls": 531,
+    "sceneCalls": 416,
+    "shadowCalls": 115,
+    "triangles": 551826,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 4,
+    "pacingProfile": "idle"
+  },
+  "preset3_menu": {
+    "fps": 33,
+    "frameCpuMs": 2.53,
+    "totalCalls": 186,
+    "sceneCalls": 71,
+    "shadowCalls": 115,
+    "triangles": 478749,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 3,
+    "pacingProfile": "idle"
+  },
+  "park_view": {
+    "fps": 33,
+    "frameCpuMs": 4.19,
+    "totalCalls": 325,
+    "sceneCalls": 207,
+    "shadowCalls": 118,
+    "triangles": 500609,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 4,
+    "pacingProfile": "idle"
+  },
+  "idle_stats": {
+    "fps": 31,
+    "frameCpuMs": 3.47,
+    "totalCalls": 325,
+    "sceneCalls": 207,
+    "shadowCalls": 118,
+    "triangles": 500609,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 2,
+    "pacingProfile": "idle"
+  },
+  "active_stats": {
+    "fps": 43,
+    "frameCpuMs": 3.37,
+    "totalCalls": 335,
+    "sceneCalls": 217,
+    "shadowCalls": 118,
+    "triangles": 523891,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 9,
+    "pacingProfile": "idle"
+  }
+}

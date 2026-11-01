@@ -266,8 +266,9 @@ export function setupQuality(ctx) {
     ctx.thermalGovernorState = {
       level: currentLevel,
       throttleTier: governorTier,
-      mode: isAuto ? 'Auto' : 'Manual',
+      mode: isAuto ? 'Auto' : (governorReason.includes('Safe mode') ? 'Safe Mode' : 'Manual'),
       isAuto,
+      inSafeMode: governorReason.includes('Safe mode'),
       reason: governorReason,
       pressure: currentPressureState,
       hasPressureObserver,
@@ -276,9 +277,48 @@ export function setupQuality(ctx) {
     };
   }
 
+  function applySafeMode(tier) {
+    if (tier === 0) {
+      applyLevel(currentLevel);
+      if (ctx.pacing?.setTargetFps) ctx.pacing.setTargetFps(60);
+      return;
+    }
+    const w = (ctx.root && ctx.root.clientWidth) || (typeof window !== 'undefined' ? window.innerWidth : 1920);
+    const h = (ctx.root && ctx.root.clientHeight) || (typeof window !== 'undefined' ? window.innerHeight : 1080);
+    const devicePr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+
+    // 1. Pixel ratio: capped at 1.25 for tier 1 (serious), 1.0 for tier 2 (critical), never below 1.0
+    const dprCap = tier === 1 ? 1.25 : 1.0;
+    const computedDpr = Math.max(1.0, Math.min(devicePr, dprCap));
+    renderer.setPixelRatio(computedDpr);
+    if (ctx.composer) {
+      ctx.composer.setPixelRatio(computedDpr);
+      ctx.composer.setSize(w, h);
+    }
+
+    // 2. FPS cap: 45 for serious, 30 for critical
+    if (ctx.pacing?.setTargetFps) {
+      const targetFps = tier === 1 ? 45 : 30;
+      ctx.pacing.setTargetFps(targetFps);
+    }
+    // Never touch shadows, lights, or exposure.
+  }
+
   function handlePressureChange(state) {
     currentPressureState = state;
-    if (!isAuto || isForced) {
+    if (!isAuto) {
+      if (state === 'critical') {
+        governorReason = 'Safe mode: Compute Pressure (critical)';
+        applySafeMode(2);
+      } else if (state === 'serious') {
+        governorReason = 'Safe mode: Compute Pressure (serious)';
+        applySafeMode(1);
+      } else if (state === 'nominal' || state === 'fair') {
+        if (governorReason.includes('Safe mode')) {
+          governorReason = 'Manual override';
+          applySafeMode(0);
+        }
+      }
       updateGovernorState();
       return;
     }

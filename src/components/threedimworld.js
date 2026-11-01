@@ -28,86 +28,68 @@ import { setupCutscene } from './world/cutscene.js';
 function optimizeStaticSceneGraph(ctx) {
   if (!ctx || !ctx.scene || typeof ctx.scene.traverse !== 'function') return;
 
-  const dynamicRoots = new Set();
-
-  function markDynamic(root) {
-    if (!root) return;
-    dynamicRoots.add(root);
-    if (typeof root.traverse === 'function') {
-      root.traverse((child) => dynamicRoots.add(child));
-    }
-  }
-
-  // 1. Explicit dynamic roots
-  if (ctx.characters?.group) markDynamic(ctx.characters.group);
-  if (ctx.characters?.boy?.group) markDynamic(ctx.characters.boy.group);
-  if (ctx.characters?.girl?.group) markDynamic(ctx.characters.girl.group);
-  if (ctx.characters?.barista?.group) markDynamic(ctx.characters.barista.group);
-  if (ctx.animals?.group) markDynamic(ctx.animals.group);
-  if (ctx.traffic?.group) markDynamic(ctx.traffic.group);
-  if (ctx.pedestrians?.group) markDynamic(ctx.pedestrians.group);
-  if (ctx.sky?.group) markDynamic(ctx.sky.group);
-  if (ctx.jengaGroup) markDynamic(ctx.jengaGroup);
-  if (ctx.vinyl?.group) markDynamic(ctx.vinyl.group);
-  if (ctx.shop?.topFlapPivot) markDynamic(ctx.shop.topFlapPivot);
-  if (ctx.shop?.sideFlapPivot) markDynamic(ctx.shop.sideFlapPivot);
-  if (ctx.camera) markDynamic(ctx.camera);
-  if (ctx.player) markDynamic(ctx.player);
-
-  // 2. Scan scene for animated objects / keywords / userData.dynamic
-  ctx.scene.traverse((obj) => {
-    if (obj.userData?.dynamic || obj.userData?.isDynamic || obj.userData?.animated) {
-      markDynamic(obj);
-      return;
-    }
-    const name = (obj.name || '').toLowerCase();
-    if (
-      name.includes('flap') ||
-      name.includes('pivot') ||
-      name.includes('jenga') ||
-      name.includes('vinyl') ||
-      name.includes('pedestrian') ||
-      name.includes('traffic') ||
-      name.includes('vehicle') ||
-      name.includes('car') ||
-      name.includes('character') ||
-      name.includes('cat') ||
-      name.includes('dog') ||
-      name.includes('pigeon') ||
-      name.includes('swing') ||
-      name.includes('seesaw') ||
-      name.includes('rocker') ||
-      name.includes('pendulum') ||
-      name.includes('wheel') ||
-      name.includes('disc') ||
-      name.includes('butterfly') ||
-      name.includes('petal')
-    ) {
-      markDynamic(obj);
-    }
-  });
-
-  // 3. Call updateMatrixWorld(true) once to guarantee all static matrices are up-to-date
+  // 1. Guarantee all matrices in the scene are up to date
   if (typeof ctx.scene.updateMatrixWorld === 'function') {
     ctx.scene.updateMatrixWorld(true);
   }
 
-  // 4. Freeze matrixAutoUpdate on all static objects
+  const isDebug = typeof window !== 'undefined' && window.location && (window.location.search.includes('debug') || window.location.search.includes('perf'));
+  const frozenWatchList = [];
+
   let staticCount = 0;
   let dynamicCount = 0;
 
+  function getObjectPath(obj) {
+    const parts = [];
+    for (let cur = obj; cur; cur = cur.parent) {
+      parts.unshift(cur.name || cur.type || 'Object3D');
+    }
+    return parts.join(' > ');
+  }
+
+  // 2. Allowlist freeze: ONLY freeze subtrees/objects explicitly marked userData.staticFreeze = true
   ctx.scene.traverse((obj) => {
-    if (dynamicRoots.has(obj)) {
-      obj.matrixAutoUpdate = true;
-      dynamicCount++;
-    } else {
+    if (obj.userData?.staticFreeze === true) {
       obj.matrixAutoUpdate = false;
       staticCount++;
+      if (isDebug) {
+        frozenWatchList.push({
+          obj,
+          path: getObjectPath(obj),
+          pos: obj.position.clone(),
+          quat: obj.quaternion.clone(),
+          scale: obj.scale.clone()
+        });
+      }
+    } else {
+      obj.matrixAutoUpdate = true;
+      dynamicCount++;
     }
   });
 
-  if (typeof window !== 'undefined' && (window.location?.search?.includes('debug') || window.location?.search?.includes('perf'))) {
-    console.log(`[StaticSceneGraph] Frozen matrixAutoUpdate on ${staticCount} static objects; preserved ${dynamicCount} dynamic objects.`);
+  // 3. Debug-only watchdog (?debug=1): once per second, compare pos/quat/scale with freeze time
+  if (isDebug && frozenWatchList.length > 0) {
+    let lastWatchdogSec = 0;
+    ctx.addUpdater?.((dt, t) => {
+      if (t - lastWatchdogSec < 1.0) return;
+      lastWatchdogSec = t;
+
+      for (let i = 0; i < frozenWatchList.length; i++) {
+        const item = frozenWatchList[i];
+        const { obj, path, pos, quat, scale } = item;
+        const posDiff = obj.position.distanceToSquared(pos);
+        const quatDiff = Math.abs(obj.quaternion.dot(quat) - 1.0);
+        const scaleDiff = obj.scale.distanceToSquared(scale);
+
+        if (posDiff > 1e-5 || quatDiff > 1e-4 || scaleDiff > 1e-5) {
+          console.warn(`[StaticFreeze Watchdog] Object marked staticFreeze changed transform! "${path}" (posDiff: ${posDiff.toFixed(6)}, quatDiff: ${quatDiff.toFixed(6)}, scaleDiff: ${scaleDiff.toFixed(6)})`);
+        }
+      }
+    }, 'staticFreezeWatchdog');
+  }
+
+  if (isDebug) {
+    console.log(`[StaticSceneGraph] Frozen matrixAutoUpdate on ${staticCount} allowlisted static objects; kept ${dynamicCount} dynamic objects.`);
   }
 
   return { staticCount, dynamicCount };

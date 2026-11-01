@@ -569,6 +569,7 @@ export function setupPark(ctx, parentGroup) {
   const parkLawn = new THREE.Mesh(parkLawnGeo, parkLawnMat);
   parkLawn.position.set(29.5, -0.19, 38.0);
   parkLawn.receiveShadow = true;
+  parkLawn.userData.staticFreeze = true;
   parkGroup.add(parkLawn);
 
   // 2. Interlocking Paver Walkways & Plaza Aprons
@@ -618,6 +619,7 @@ export function setupPark(ctx, parentGroup) {
     const m = new THREE.Mesh(geo, parkPathMat);
     m.position.set((x0 + x1) / 2, top - 0.08, (z0 + z1) / 2);
     m.receiveShadow = true;
+    m.userData.staticFreeze = true;
     parkGroup.add(m);
     return m;
   };
@@ -627,6 +629,7 @@ export function setupPark(ctx, parentGroup) {
     const m = new THREE.Mesh(geo, parkPathMat);
     m.position.set(cx, top - 0.08, cz);
     m.receiveShadow = true;
+    m.userData.staticFreeze = true;
     parkGroup.add(m);
     return m;
   };
@@ -638,6 +641,7 @@ export function setupPark(ctx, parentGroup) {
     m.position.set((x1 + x2) / 2, top - 0.08, (z1 + z2) / 2);
     m.rotation.y = Math.atan2(x2 - x1, z2 - z1);
     m.receiveShadow = true;
+    m.userData.staticFreeze = true;
     parkGroup.add(m);
     return m;
   };
@@ -690,6 +694,7 @@ export function setupPark(ctx, parentGroup) {
       m.position.set(x1 + dx * t, -0.075, z1 + dz * t);
       m.rotation.y = angle;
       m.receiveShadow = true;
+      m.userData.staticFreeze = true;
       parkGroup.add(m);
     }
   };
@@ -752,6 +757,7 @@ export function setupPark(ctx, parentGroup) {
   frontWallLeft.position.set(17.75, 0.13, 30.7);
   frontWallLeft.castShadow = true;
   frontWallLeft.receiveShadow = true;
+  frontWallLeft.userData.staticFreeze = true;
   parkGroup.add(frontWallLeft);
   ctx.addBoxCollider?.({ minX: 17.0, maxX: 18.5, minZ: 30.5, maxZ: 30.9 }, { isJumpable: true, isFence: true, jumpClearance: 0.45 });
 
@@ -759,6 +765,7 @@ export function setupPark(ctx, parentGroup) {
   frontWallRight.position.set(32.25, 0.13, 30.7);
   frontWallRight.castShadow = true;
   frontWallRight.receiveShadow = true;
+  frontWallRight.userData.staticFreeze = true;
   parkGroup.add(frontWallRight);
   ctx.addBoxCollider?.({ minX: 22.5, maxX: 42.0, minZ: 30.5, maxZ: 30.9 }, { isJumpable: true, isFence: true, jumpClearance: 0.45 });
 
@@ -766,6 +773,7 @@ export function setupPark(ctx, parentGroup) {
   westWall.position.set(17.0, 0.13, 38.1);
   westWall.castShadow = true;
   westWall.receiveShadow = true;
+  westWall.userData.staticFreeze = true;
   parkGroup.add(westWall);
   ctx.addBoxCollider?.({ minX: 16.8, maxX: 17.2, minZ: 30.7, maxZ: 45.5 }, { isJumpable: true, isFence: true, jumpClearance: 0.45 });
 
@@ -773,6 +781,7 @@ export function setupPark(ctx, parentGroup) {
   eastWall.position.set(42.0, 0.13, 38.1);
   eastWall.castShadow = true;
   eastWall.receiveShadow = true;
+  eastWall.userData.staticFreeze = true;
   parkGroup.add(eastWall);
   ctx.addBoxCollider?.({ minX: 41.8, maxX: 42.2, minZ: 30.7, maxZ: 45.5 }, { isJumpable: true, isFence: true, jumpClearance: 0.45 });
 
@@ -780,6 +789,7 @@ export function setupPark(ctx, parentGroup) {
   backWall.position.set(29.5, 0.13, 45.5);
   backWall.castShadow = true;
   backWall.receiveShadow = true;
+  backWall.userData.staticFreeze = true;
   parkGroup.add(backWall);
   ctx.addBoxCollider?.({ minX: 17.0, maxX: 42.0, minZ: 45.3, maxZ: 45.7 }, { isJumpable: true, isFence: true, jumpClearance: 0.45 });
 
@@ -800,6 +810,7 @@ export function setupPark(ctx, parentGroup) {
     const coping = new THREE.Mesh(copingGeo, copingStoneMat);
     coping.position.set(seg.x, 0.46, seg.z);
     coping.receiveShadow = true;
+    coping.userData.staticFreeze = true;
     parkGroup.add(coping);
 
     // Top & Bottom Horizontal Wrought-Iron Grille Rails
@@ -809,6 +820,7 @@ export function setupPark(ctx, parentGroup) {
     [0.56, 0.94].forEach((ry) => {
       const rail = new THREE.Mesh(railGeo, wroughtIronMat);
       rail.position.set(seg.x, ry, seg.z);
+      rail.userData.staticFreeze = true;
       parkGroup.add(rail);
     });
 
@@ -850,8 +862,10 @@ export function setupPark(ctx, parentGroup) {
   });
   picketShaftInst.instanceMatrix.needsUpdate = true;
   picketShaftInst.frustumCulled = false;
+  picketShaftInst.userData.staticFreeze = true;
   picketSpearInst.instanceMatrix.needsUpdate = true;
   picketSpearInst.frustumCulled = false;
+  picketSpearInst.userData.staticFreeze = true;
   parkGroup.add(picketShaftInst, picketSpearInst);
 
   // Park Lighting Material (Shared with Entrance Finials, Gazebo & Lamp Posts)
@@ -882,33 +896,40 @@ export function setupPark(ctx, parentGroup) {
     pBase.position.set(px, -0.01, 30.7);
     pBase.castShadow = true;
     pBase.receiveShadow = true;
+    pBase.userData.staticFreeze = true;
     parkGroup.add(pBase);
 
     const pillar = new THREE.Mesh(pillarShaftGeo, pillarMat);
     pillar.position.set(px, 0.82, 30.7);
     pillar.castShadow = true;
     pillar.receiveShadow = true;
+    pillar.userData.staticFreeze = true;
     parkGroup.add(pillar);
 
     const fluteNS = new THREE.Mesh(pillarFluteGeo, copingStoneMat);
     fluteNS.position.set(px, 0.82, 30.7);
+    fluteNS.userData.staticFreeze = true;
     parkGroup.add(fluteNS);
 
     const fluteEW = new THREE.Mesh(pillarFluteGeo, copingStoneMat);
     fluteEW.rotation.y = Math.PI * 0.5;
     fluteEW.position.set(px, 0.82, 30.7);
+    fluteEW.userData.staticFreeze = true;
     parkGroup.add(fluteEW);
 
     const pCap = new THREE.Mesh(pillarCapGeo, copingStoneMat);
     pCap.position.set(px, 1.54, 30.7);
+    pCap.userData.staticFreeze = true;
     parkGroup.add(pCap);
 
     const fNeck = new THREE.Mesh(finialNeckGeo, wroughtIronMat);
     fNeck.position.set(px, 1.66, 30.7);
+    fNeck.userData.staticFreeze = true;
     parkGroup.add(fNeck);
 
     const finial = new THREE.Mesh(finialGeo, parkLanternMat);
     finial.position.set(px, 1.84, 30.7);
+    finial.userData.staticFreeze = true;
     parkGroup.add(finial);
 
     ctx.addCircleCollider?.(px, 30.7, 0.32);
@@ -960,6 +981,7 @@ export function setupPark(ctx, parentGroup) {
     const archPost = new THREE.Mesh(archPostGeo, municipalGreenMetalMat);
     archPost.position.set(20.5 + ox, 2.25, 30.7);
     archPost.castShadow = true;
+    archPost.userData.staticFreeze = true;
     parkGroup.add(archPost);
   });
   // Arch curve crowns above the sign board (apex at Y = 3.53) without cutting across text
@@ -967,12 +989,14 @@ export function setupPark(ctx, parentGroup) {
   archCurve.position.set(20.5, 2.85, 30.7);
   archCurve.scale.set(1.0, 0.35, 1.0);
   archCurve.castShadow = true;
+  archCurve.userData.staticFreeze = true;
   parkGroup.add(archCurve);
 
   // Decorative gold municipal medallion crowning the top arch
   const archMedallion = new THREE.Mesh(gateMedallionGeo, goldAccentMat);
   archMedallion.position.set(20.5, 3.18, 30.7);
   archMedallion.scale.set(0.85, 0.85, 0.85);
+  archMedallion.userData.staticFreeze = true;
   parkGroup.add(archMedallion);
 
   const signCasingMat = track(
@@ -1006,6 +1030,7 @@ export function setupPark(ctx, parentGroup) {
   parkSignMesh.rotation.y = Math.PI;
   parkSignMesh.castShadow = false;
   parkSignMesh.receiveShadow = true;
+  parkSignMesh.userData.staticFreeze = true;
   parkGroup.add(parkSignMesh);
 
   // Park Rules & Walkers' Association Notice Board, just inside the gate (east of the entry spur)
@@ -1661,11 +1686,13 @@ export function setupPark(ctx, parentGroup) {
       slab.position.set(bx, 0.56, bz);
       slab.rotation.y = -midAng + Math.PI * 0.5;
       slab.receiveShadow = true;
+      slab.userData.staticFreeze = true;
       gazeboGroup.add(slab);
 
       const sup = new THREE.Mesh(seatSupportGeo, pillarMat);
       sup.position.set(bx, 0.38, bz);
       sup.rotation.y = -midAng + Math.PI * 0.5;
+      sup.userData.staticFreeze = true;
       gazeboGroup.add(sup);
     }
   }
@@ -1732,6 +1759,8 @@ export function setupPark(ctx, parentGroup) {
     const b = new THREE.Group();
     b.position.set(bx, -0.18, bz);
     b.rotation.y = rotY;
+    b.userData.staticFreeze = true;
+    b.traverse((c) => { c.userData.staticFreeze = true; });
 
     // 4 Individual Horizontal Teakwood Seat Slats with visible gaps
     for (let s = 0; s < 4; s++) {

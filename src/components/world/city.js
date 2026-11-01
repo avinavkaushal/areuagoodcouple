@@ -3113,5 +3113,16 @@ export function setupCity(ctx) {
     }
   });
 
+  // Fix 1 Allowlist: Mark city buildings, roads, sidewalks, and static street props with userData.staticFreeze = true
+  // Exclude parkGroup so park.js manages its own explicit static freeze allowlist
+  cityGroup.traverse((o) => {
+    let p = o;
+    while (p && p !== cityGroup) {
+      if (p.name === 'bbmpCommunityPark' || p === ctx.parkGroup) return;
+      p = p.parent;
+    }
+    o.userData.staticFreeze = true;
+  });
+
   return { cityGroup, auto1: null, auto2: null };
 }

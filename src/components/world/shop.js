@@ -835,6 +835,16 @@ export function setupShop(ctx) {
   mergeStaticByMaterial(shopGroup, { ctx });
   mergeStaticByMaterial(smallProps, { ctx });
 
+  // Fix 1 Allowlist: Mark shopGroup static meshes with userData.staticFreeze = true
+  // Explicitly exclude flap pivots, jengaGroup, and barista stub
+  const dynamicShopRoots = new Set([topFlapPivot, sideFlapPivot, jengaGroup, baristaStub]);
+  shopGroup.traverse((o) => {
+    for (let p = o; p; p = p.parent) {
+      if (dynamicShopRoots.has(p)) return;
+    }
+    o.userData.staticFreeze = true;
+  });
+
   ctx.addDisposer?.(() => {
     kit.dispose();
   });

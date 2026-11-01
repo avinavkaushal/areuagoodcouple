@@ -3029,13 +3029,6 @@ export function setupPark(ctx, parentGroup) {
     _poolScale.set(ls.poolScale, 1.0, ls.poolScale);
     _poolMat4.compose(_poolPos, _poolQuat, _poolScale);
     parkLightPoolsMesh.setMatrixAt(i, _poolMat4);
-
-    const pLight = new THREE.PointLight(0xffb255, ls.intensity, ls.dist, 1.45);
-    pLight.position.set(ls.x, ls.lightY, ls.z);
-    pLight.castShadow = false;
-    pLight.userData.baseIntensity = ls.intensity;
-    parkGroup.add(pLight);
-    parkPointLights.push(pLight);
   });
   parkLightPoolsMesh.instanceMatrix.needsUpdate = true;
   ctx.parkPointLights = parkPointLights;

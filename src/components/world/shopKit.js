@@ -30,10 +30,10 @@ export const LOOK = {
   },
   spot: {
     color: 0xffd9a6,
-    intensity: 8, // candela (physical lights). Raise/lower to taste.
-    angle: 0.5, // radians. smaller = more concentrated
+    intensity: 15, // candela (physical lights) tuned to match interior brightness
+    angle: 0.52, // radians. smaller = more concentrated
     penumbra: 0.95, // 1 = very soft edge
-    distance: 5.5,
+    distance: 6.5,
     decay: 2
   }
 };

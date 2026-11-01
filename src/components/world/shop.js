@@ -522,9 +522,13 @@ export function setupShop(ctx) {
   const shelfOrange = mat(0xe4602b, { roughness: 0.5 });
   const shelfY = [1.4, 1.82, 2.24];
   const shelfBands = [T.bandBeans, T.bandTri, T.bandBeans];
+  const shelfGlowMat = emissive(0xffcaa0, 0xffa030, 0.6, { roughness: 0.4 });
   shelfY.forEach((sy, i) => {
     box(1.0, 0.09, 0.26, shelfOrange, 2.4, sy, -2.285, SOLID);
     plane(1.0, 0.09, decal(shelfBands[i]), 2.4, sy, -2.285 + 0.13 + 0.007);
+    if (i < 2) {
+      box(0.96, 0.008, 0.08, shelfGlowMat, 2.4, sy - 0.049, -2.285);
+    }
   });
   {
     const top = shelfY[2] + 0.045;

@@ -835,6 +835,17 @@ export function setupSky(ctx) {
       });
     }
 
+    // Shop interior spots sync: full at night (1.0), about 0.4 in daytime (cafes keep lights on)
+    if (ctx.shopLights && ctx.shopLights.length > 0) {
+      const shopFactor = isNight ? 1.0 : (isDay ? 0.4 : 0.4 + 0.6 * Math.max(0, Math.min(1, (6 - elevation) / 10)));
+      ctx.shopLights.forEach(({ light, baseIntensity }) => {
+        if (light) {
+          light.intensity = baseIntensity * shopFactor;
+          light.castShadow = false;
+        }
+      });
+    }
+
     // Dynamic botanical tree foliage response across Time of Day (green & radiant in day, warm/subdued in dusk, dark silhouette at night)
     if (typeof ctx.updateFoliageTimeOfDay === 'function') {
       ctx.updateFoliageTimeOfDay(hour, isDay, isDusk, isNight, elevation);

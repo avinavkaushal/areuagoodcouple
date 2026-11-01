@@ -41,7 +41,7 @@ export const GIRL_STOOL_Z = 0.15;
 export const BOY_STOOL_Z = 0.92;
 
 /** Set false if lights.js already lights the interior. */
-const ENABLE_SHOP_SPOTS = true;
+const ENABLE_SHOP_SPOTS = false;
 /** Festive clay diyas along the front counter (Diwali is 8 Nov 2026). */
 const SEASONAL_DIYAS = true;
 
@@ -119,7 +119,7 @@ export function setupShop(ctx) {
   const steel = metal(0xbcc3ca, 0.38, 0.85, 0.5);
   const chrome = metal(0xe6ebf2, 0.2, 0.9, 0.6);
   const brass = metal(0xe3a92c, 0.3, 0.8, 0.5);
-  const graniteMat = mat(0xffffff, { map: T.granite, roughness: 0.24, metalness: 0.1, envMap: kit.env, envMapIntensity: 0.35 });
+  const graniteMat = mat(0xffffff, { map: T.granite, roughness: 0.38, metalness: 0.1, envMap: kit.env, envMapIntensity: 0.35 });
   const decal = (map, extra = {}) =>
     mat(0xffffff, { map, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, ...extra });
   const graniteTop = (w, d, x, y, z, h = 0.07) =>
@@ -599,6 +599,7 @@ export function setupShop(ctx) {
     [1.95, -1.0],
     [2.35, 1.25]
   ];
+  ctx.planterLightPositions = planterSpots.map(([px, pz]) => [px, 2.62, pz]);
   planterSpots.forEach(([px, pz]) => {
     const pl = buildPlanter(kit, rng, 0.4);
     pl.name = 'planter';
@@ -854,6 +855,7 @@ export function setupShop(ctx) {
     jengaGroup,
     topFlapPivot,
     sideFlapPivot,
+    planterLightPositions: ctx.planterLightPositions,
     gate: {
       get isOpen() {
         return !!ctx.isGateOpen;

@@ -26,6 +26,28 @@ export function setupLights(ctx) {
   scene.add(sunLight.target);
   ctx.sunLight = sunLight;
 
+  // Restore 5 warm amber PointLights at hanging planter locations
+  const SHOP_Z = -2.25;
+  const planterSpecs = [
+    { pos: [-2.55, 2.62, 0.95 + SHOP_Z], intensity: 3.4 },
+    { pos: [-1.35, 2.62, -0.55 + SHOP_Z], intensity: 3.0 },
+    { pos: [-0.35, 2.62, 1.10 + SHOP_Z], intensity: 3.6 },
+    { pos: [1.95, 2.62, -1.00 + SHOP_Z], intensity: 2.8 },
+    { pos: [2.35, 2.62, 1.25 + SHOP_Z], intensity: 3.8 }
+  ];
+
+  ctx.shopLights = [];
+  const pointLights = [];
+
+  planterSpecs.forEach(({ pos, intensity }) => {
+    const pl = new THREE.PointLight(0xffa94d, intensity, 8.5, 1.45);
+    pl.position.set(...pos);
+    pl.castShadow = false;
+    scene.add(pl);
+    pointLights.push(pl);
+    ctx.shopLights.push({ light: pl, baseIntensity: intensity });
+  });
+
   // Immediately calibrate with current time of day if sky module was initialized
   if (typeof ctx.setTimeOfDay === 'function') {
     ctx.setTimeOfDay(18.2);
@@ -35,5 +57,13 @@ export function setupLights(ctx) {
   ctx.glowSprites = ctx.glowSprites || [];
   ctx.shadowPointLights = [];
 
-  return { hemiLight, sunLight };
+  ctx.addDisposer?.(() => {
+    pointLights.forEach((pl) => {
+      scene.remove(pl);
+      pl.dispose?.();
+    });
+    ctx.shopLights = [];
+  });
+
+  return { hemiLight, sunLight, pointLights };
 }

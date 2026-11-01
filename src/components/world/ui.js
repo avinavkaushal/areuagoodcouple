@@ -637,21 +637,21 @@ export function setupUI(ctx) {
   };
   document.addEventListener('click', onDocClick);
 
-  // Optional debug overlay when URL has ?debug
-  const isDebug = typeof window !== 'undefined' && window.location && window.location.search.includes('debug');
+  // Dev/Performance overlay when URL has ?debug or ?perf
+  const isDebug = typeof window !== 'undefined' && window.location && (window.location.search.includes('debug') || window.location.search.includes('perf'));
   let debugOverlay = null;
   if (isDebug) {
     debugOverlay = document.createElement('div');
     debugOverlay.className = 'hud-debug';
     debugOverlay.style.cssText = `
       position: absolute; top: 16px; right: 120px; z-index: 10;
-      background: rgba(15, 12, 28, 0.85); backdrop-filter: blur(12px);
+      background: rgba(15, 12, 28, 0.88); backdrop-filter: blur(12px);
       border: 1px solid rgba(251, 146, 60, 0.4); border-radius: 12px;
-      padding: 8px 14px; color: #fdba74; font-family: monospace; font-size: 12px;
-      line-height: 1.5; pointer-events: none; box-shadow: 0 4px 20px rgba(0,0,0,0.5);
-      max-height: calc(100vh - 32px); overflow: hidden;
+      padding: 10px 14px; color: #fdba74; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 11px;
+      line-height: 1.45; pointer-events: none; box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+      max-height: calc(100vh - 32px); overflow-y: auto; max-width: 480px;
     `;
-    debugOverlay.innerHTML = 'FPS: -- | Calls: -- | Tris: --';
+    debugOverlay.innerHTML = 'Performance Monitor Initializing...';
     root.appendChild(debugOverlay);
     createdElements.push(debugOverlay);
   }
@@ -1346,12 +1346,96 @@ export function setupUI(ctx) {
 
   });
 
-  // Debug HUD stats updater
+  // Helper to count lights by type in scene
+  function getSceneLightCounts(scene) {
+    const counts = {};
+    let total = 0;
+    if (scene) {
+      scene.traverse((o) => {
+        if (o.isLight) {
+          const type = o.type || 'Light';
+          counts[type] = (counts[type] || 0) + 1;
+          total++;
+        }
+      });
+    }
+    return { counts, total };
+  }
+
+  // Helper to get composer pass chain
+  function getComposerPassInfo(ctx) {
+    if (!ctx.useComposer || !ctx.composer) return 'OFF (Plain render)';
+    const w = ctx.root?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
+    const h = ctx.root?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
+    const pr = ctx.renderer.getPixelRatio();
+    const rw = Math.round(w * pr);
+    const rh = Math.round(h * pr);
+    return ctx.composer.passes.map((p) => {
+      const name = p.constructor?.name || 'Pass';
+      if (name.includes('Bloom')) {
+        const bw = p.resolution ? p.resolution.x : Math.round(w / 2);
+        const bh = p.resolution ? p.resolution.y : Math.round(h / 2);
+        return `${name} (${bw}x${bh}${p.enabled === false ? ' [OFF]' : ''})`;
+      }
+      return `${name} (${rw}x${rh})`;
+    }).join(' → ');
+  }
+
+  // Helper to get the top N slowest updaters
+  function getSlowestUpdaters(ctx, topN = 5) {
+    if (!ctx.updaters) return [];
+    return [...ctx.updaters]
+      .map((u) => ({
+        name: u.__debugName || u.name || 'updater',
+        ms: u.__rollingAvg !== undefined ? u.__rollingAvg : 0
+      }))
+      .sort((a, b) => b.ms - a.ms)
+      .slice(0, topN);
+  }
+
+  // Debug & Performance HUD stats updater (?debug or ?perf=1)
   if (isDebug && debugOverlay) {
     let frameCount = 0;
     let lastTime = performance.now();
     let smoothedFps = 60;
     let hasLogged5s = false;
+    let cachedLightCounts = { counts: {}, total: 0 };
+    let lastLightCountTime = 0;
+
+    // Expose programmatic perf reporter for automated measurements
+    if (typeof window !== 'undefined') {
+      window.__getPerfReport = () => {
+        const info = ctx.renderer.info;
+        const lights = getSceneLightCounts(ctx.scene);
+        const slowest = getSlowestUpdaters(ctx, 5);
+        const w = ctx.root?.clientWidth || window.innerWidth;
+        const h = ctx.root?.clientHeight || window.innerHeight;
+        const pr = ctx.renderer.getPixelRatio();
+        return {
+          fps: smoothedFps,
+          frameCpuMs: +(ctx.pacing?.getFrameCpuMs?.() ?? 0).toFixed(2),
+          calls: info.render.calls,
+          sceneCalls: ctx.sceneInfo && ctx.sceneInfo.calls !== undefined ? ctx.sceneInfo.calls : Math.max(0, info.render.calls - (ctx.lastShadowCalls || 0)),
+          shadowCalls: ctx.sceneInfo && ctx.sceneInfo.shadowCalls !== undefined ? ctx.sceneInfo.shadowCalls : (ctx.lastShadowCalls || 0),
+          triangles: info.render.triangles,
+          geometries: info.memory.geometries,
+          textures: info.memory.textures,
+          programs: info.programs?.length ?? 0,
+          pixelRatio: pr,
+          viewport: { width: w, height: h, pixels: Math.round(w * h * pr * pr) },
+          lightTotal: lights.total,
+          lightsByType: lights.counts,
+          shadowRefreshesPerSec: ctx.shadowRefreshesPerSec || ctx.shadowUpdateHz || 15,
+          updaterCount: ctx.updaters.length,
+          slowestUpdaters: slowest,
+          composerPasses: getComposerPassInfo(ctx),
+          qualityLevel: ctx.qualityLevel ?? 3,
+          isEcoMode: Boolean(ctx.isEcoMode),
+          profile: ctx.pacing?.getProfile?.() || 'active',
+          thermalGovernor: ctx.thermalGovernorState || null
+        };
+      };
+    }
 
     ctx.addUpdater((dt, t) => {
       frameCount++;
@@ -1363,36 +1447,56 @@ export function setupUI(ctx) {
         frameCount = 0;
         lastTime = now;
 
+        // Recount lights periodically (every 2s)
+        if (now - lastLightCountTime >= 2000) {
+          cachedLightCounts = getSceneLightCounts(ctx.scene);
+          lastLightCountTime = now;
+        }
+
         const calls = ctx.sceneInfo && ctx.sceneInfo.calls !== undefined ? ctx.sceneInfo.calls : ctx.renderer.info.render.calls;
         const shadowCalls = ctx.sceneInfo && ctx.sceneInfo.shadowCalls !== undefined ? ctx.sceneInfo.shadowCalls : (ctx.lastShadowCalls || 0);
         const tris = ctx.sceneInfo && ctx.sceneInfo.triangles > 0 ? ctx.sceneInfo.triangles : ctx.renderer.info.render.triangles;
         const geos = ctx.renderer.info.memory.geometries;
         const texs = ctx.renderer.info.memory.textures;
+        const programsCount = ctx.renderer.info.programs?.length ?? 0;
         const pr = ctx.renderer.getPixelRatio();
         const qLevel = ctx.qualityLevel ?? 3;
-        const composerStatus = ctx.useComposer && ctx.composer ? 'ON' : 'OFF';
-
-        const pedCount = ctx.pedestrians?.getCount ? ctx.pedestrians.getCount() : 0;
-        const vehCount = ctx.traffic?.getCount ? ctx.traffic.getCount() : 0;
-        const animalCount = ctx.animals?.getCount ? ctx.animals.getCount() : 0;
+        const passListStr = getComposerPassInfo(ctx);
 
         const profile = ctx.pacing?.getProfile() || 'active';
         const targetFps = ctx.pacing?.getTargetFps() ?? 60;
         const cpuMs = ctx.pacing?.getFrameCpuMs() ?? 0;
         const pixels = ctx.currentPixels || Math.round(window.innerWidth * window.innerHeight * pr * pr);
-        const shadowHz = ctx.shadowUpdateHz ?? (profile === 'active' ? 15 : 4);
+        const shadowHz = ctx.shadowRefreshesPerSec ?? ctx.shadowUpdateHz ?? (profile === 'active' ? 15 : 4);
         const ecoState = ctx.isEcoMode ? 'ON' : 'OFF';
 
         if (ctx.pacing?.setRealFps) {
           ctx.pacing.setRealFps(smoothedFps);
         }
 
+        const slowest = getSlowestUpdaters(ctx, 5);
+        const slowestHtml = slowest.map((u, i) => `${i + 1}. ${u.name}: <b>${u.ms.toFixed(2)} ms</b>`).join('<br>');
+
+        const lightBreakdown = Object.entries(cachedLightCounts.counts)
+          .map(([type, c]) => `${type.replace('Light', '')}: ${c}`)
+          .join(', ') || 'none';
+
+        const thermalInfo = ctx.thermalGovernorState
+          ? `<div style="color:#38bdf8;margin-top:4px"><b>Thermal Governor:</b> [Level ${ctx.thermalGovernorState.level}] ${ctx.thermalGovernorState.reason || 'Normal'}</div>`
+          : '';
+
         debugOverlay.innerHTML = `
-          <div style="font-weight:700;margin-bottom:2px">Profile: ${profile.toUpperCase()} | Target: ${targetFps} FPS | Real: ${smoothedFps} FPS</div>
-          <div>CPU: ${cpuMs.toFixed(2)} ms | Pixels: ${(pixels / 1e6).toFixed(2)}M | Shadows: ${shadowHz} Hz | Eco: ${ecoState}</div>
-          <div>Scene Calls: ${calls} | Shadow Calls: ${shadowCalls} | Scene Tris: ${tris.toLocaleString()}</div>
-          <div>Geos: ${geos} | Textures: ${texs} | DPR: ${pr.toFixed(2)} | Q: ${qLevel} | Composer: ${composerStatus}</div>
-          <div>Pedestrians: ${pedCount} | Vehicles: ${vehCount} | Animals: ${animalCount}</div>
+          <div style="font-weight:700;font-size:12px;margin-bottom:4px;color:#f97316">PERFORMANCE MONITOR (?perf=1)</div>
+          <div><b>FPS:</b> ${smoothedFps} (target ${targetFps}) | <b>Frame CPU:</b> ${cpuMs.toFixed(2)} ms | <b>Profile:</b> ${profile.toUpperCase()}</div>
+          <div><b>Calls:</b> ${calls} scene + ${shadowCalls} shadow | <b>Tris:</b> ${tris.toLocaleString()}</div>
+          <div><b>Geos:</b> ${geos} | <b>Textures:</b> ${texs} | <b>Programs:</b> ${programsCount}</div>
+          <div><b>Lights:</b> ${cachedLightCounts.total} (${lightBreakdown})</div>
+          <div><b>Shadow Refreshes:</b> ${shadowHz} /s | <b>Eco:</b> ${ecoState}</div>
+          <div><b>PixelRatio:</b> ${pr.toFixed(2)} | <b>Pixels:</b> ${(pixels / 1e6).toFixed(2)}M | <b>Quality:</b> Level ${qLevel}</div>
+          <div style="font-size:10px;opacity:0.9"><b>Composer:</b> ${passListStr}</div>
+          <div style="margin-top:4px"><b>Updaters (${ctx.updaters.length}):</b> Top 5 slowest:</div>
+          <div style="font-size:10px;color:#fed7aa;margin-left:6px">${slowestHtml}</div>
+          ${thermalInfo}
         `;
       }
 
@@ -1406,11 +1510,9 @@ export function setupUI(ctx) {
         const pr = ctx.renderer.getPixelRatio();
         const qLevel = ctx.qualityLevel ?? 3;
         const composerStatus = ctx.useComposer && ctx.composer ? 'ON' : 'OFF';
-        const pedCount = ctx.pedestrians?.getCount ? ctx.pedestrians.getCount() : 0;
-        const vehCount = ctx.traffic?.getCount ? ctx.traffic.getCount() : 0;
-        const animalCount = ctx.animals?.getCount ? ctx.animals.getCount() : 0;
+        const programsCount = ctx.renderer.info.programs?.length ?? 0;
         console.log(
-          `[Debug Stats @ 5s] FPS: ${smoothedFps}, Scene Calls: ${calls}, Shadow Calls: ${shadowCalls}, Scene Tris: ${tris}, Geometries: ${geos}, Textures: ${texs}, PixelRatio: ${pr.toFixed(2)}, Quality: ${qLevel}, Pedestrians: ${pedCount}, Vehicles: ${vehCount}, Animals: ${animalCount}, Composer: ${composerStatus}`
+          `[Debug Stats @ 5s] FPS: ${smoothedFps}, Scene Calls: ${calls}, Shadow Calls: ${shadowCalls}, Scene Tris: ${tris}, Geometries: ${geos}, Textures: ${texs}, Programs: ${programsCount}, PixelRatio: ${pr.toFixed(2)}, Quality: ${qLevel}, Lights: ${cachedLightCounts.total}, Composer: ${composerStatus}`
         );
       }
     });

@@ -193,10 +193,14 @@ export async function startScene(root, options = {}) {
       options.onReady(ctx);
     }
 
-    const isDebug = typeof window !== 'undefined' && window.location && window.location.search && window.location.search.includes('debug');
+    const isDebug = typeof window !== 'undefined' && window.location && (window.location.search.includes('debug') || window.location.search.includes('perf'));
 
     // Hook shadowMap.render only in debug mode to accurately isolate shadow map draw calls
     let lastShadowCalls = 0;
+    let shadowRefreshCount = 0;
+    let lastShadowSecTime = performance.now();
+    ctx.shadowRefreshesPerSec = 0;
+
     if (isDebug && ctx.renderer.shadowMap) {
       const origShadowMapRender = ctx.renderer.shadowMap.render.bind(ctx.renderer.shadowMap);
       ctx.renderer.shadowMap.render = (shadowsArray, scene, camera) => {
@@ -205,6 +209,7 @@ export async function startScene(root, options = {}) {
           origShadowMapRender(shadowsArray, scene, camera);
           return;
         }
+        shadowRefreshCount++;
         const before = ctx.renderer.info.render.calls;
         origShadowMapRender(shadowsArray, scene, camera);
         lastShadowCalls = ctx.renderer.info.render.calls - before;
@@ -225,6 +230,16 @@ export async function startScene(root, options = {}) {
       timer.update();
       const dtReal = Math.min(timer.getDelta(), 0.05);
       const t = timer.getElapsed();
+
+      // Track shadow-map refreshes per second
+      if (isDebug) {
+        const nowSec = performance.now();
+        if (nowSec - lastShadowSecTime >= 1000) {
+          ctx.shadowRefreshesPerSec = shadowRefreshCount;
+          shadowRefreshCount = 0;
+          lastShadowSecTime = nowSec;
+        }
+      }
 
       // Frame pacing: evaluate activity and skip rendering if paced (idle 30 fps, hidden 0 fps)
       ctx.pacing?.checkPacing();
@@ -256,10 +271,22 @@ export async function startScene(root, options = {}) {
       }
 
       for (let i = 0; i < ctx.updaters.length; i++) {
-        try {
-          ctx.updaters[i](dtReal, t);
-        } catch (err) {
-          if (isDebug) console.warn('Updater error:', err);
+        const u = ctx.updaters[i];
+        if (isDebug) {
+          const uStart = performance.now();
+          try {
+            u(dtReal, t);
+          } catch (err) {
+            console.warn('Updater error:', err);
+          }
+          const uDur = performance.now() - uStart;
+          u.__rollingAvg = u.__rollingAvg !== undefined ? u.__rollingAvg * 0.9 + uDur * 0.1 : uDur;
+        } else {
+          try {
+            u(dtReal, t);
+          } catch (err) {
+            // ignore in prod
+          }
         }
       }
 

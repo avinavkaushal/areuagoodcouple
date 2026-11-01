@@ -91,7 +91,21 @@ export function createContext(root) {
     sceneInfo: { calls: 0, triangles: 0 },
     shadowPointLights: [],
     emissiveMaterials: [],
-    addUpdater(fn) {
+    addUpdater(fn, name) {
+      if (name) {
+        fn.__debugName = name;
+      } else if (fn.name) {
+        fn.__debugName = fn.name;
+      } else {
+        try {
+          const stack = new Error().stack?.split('\n') || [];
+          const callerLine = stack[2] || stack[1] || '';
+          const match = callerLine.match(/([a-zA-Z0-9_-]+\.js:\d+)/);
+          fn.__debugName = match ? match[1] : 'anonymous';
+        } catch {
+          fn.__debugName = 'anonymous';
+        }
+      }
       updaters.push(fn);
     },
     addDisposer(fn) {

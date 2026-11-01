@@ -100,7 +100,7 @@ function Milestones({ messages, senders }) {
             our biggest marks
           </p>
 
-          {/* Liquid Glass Platform Switcher */}
+          {/* Platform Switcher */}
           {hasMultipleSources && (
             <LiquidGlassSwitcher
               options={filterOptions}

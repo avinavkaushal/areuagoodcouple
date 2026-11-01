@@ -1,0 +1,24 @@
+{
+  "orbitIdle": {
+    "avgFps": 34,
+    "avgCpuMs": 3.1,
+    "pixels": 738560,
+    "taskDurationSec": 7.16,
+    "scriptDurationSec": 6.17
+  },
+  "walkMode": {
+    "avgFps": 59,
+    "avgCpuMs": 2.19,
+    "pixels": 738560,
+    "taskDurationSec": 8.84,
+    "scriptDurationSec": 7.94
+  },
+  "ecoMode": {
+    "avgFps": 31,
+    "avgCpuMs": 3,
+    "pixels": 738560,
+    "taskDurationSec": 6.54,
+    "scriptDurationSec": 5.56
+  },
+  "consoleErrors": []
+}

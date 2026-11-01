@@ -1,0 +1,201 @@
+{
+  "totalMeshes": 402,
+  "moduleCount": {
+    "shop": 133,
+    "city": 96,
+    "dressing": 31,
+    "traffic": 37,
+    "pedestrians": 10,
+    "animals": 25,
+    "characters": 39,
+    "ui": 0,
+    "other": 31
+  },
+  "castShadowCount": 11,
+  "under15cmCount": 57,
+  "topMaterials": [
+    {
+      "name": "MeshStandardMaterial (#eab676)",
+      "type": "MeshStandardMaterial",
+      "count": 10,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "SpriteMaterial (#ffedd5)",
+      "type": "SpriteMaterial",
+      "count": 9,
+      "castShadow": false,
+      "hasMap": true
+    },
+    {
+      "name": "MeshStandardMaterial (#fffbeb)",
+      "type": "MeshStandardMaterial",
+      "count": 6,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#ffffff)",
+      "type": "MeshStandardMaterial",
+      "count": 5,
+      "castShadow": false,
+      "hasMap": true
+    },
+    {
+      "name": "MeshStandardMaterial (#bae6fd)",
+      "type": "MeshStandardMaterial",
+      "count": 5,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#d97706)",
+      "type": "MeshStandardMaterial",
+      "count": 5,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#334155)",
+      "type": "MeshStandardMaterial",
+      "count": 5,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#ffe9dc)",
+      "type": "MeshStandardMaterial",
+      "count": 4,
+      "castShadow": true,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#f6d57a)",
+      "type": "MeshStandardMaterial",
+      "count": 4,
+      "castShadow": true,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#ef4444)",
+      "type": "MeshStandardMaterial",
+      "count": 4,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#f8fafc)",
+      "type": "MeshStandardMaterial",
+      "count": 4,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#e2e8f0)",
+      "type": "MeshStandardMaterial",
+      "count": 3,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#e11d48)",
+      "type": "MeshStandardMaterial",
+      "count": 3,
+      "castShadow": true,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#2563eb)",
+      "type": "MeshStandardMaterial",
+      "count": 3,
+      "castShadow": true,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#18181b)",
+      "type": "MeshStandardMaterial",
+      "count": 3,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#ffffff)",
+      "type": "MeshStandardMaterial",
+      "count": 3,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#d97706)",
+      "type": "MeshStandardMaterial",
+      "count": 3,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#c68642)",
+      "type": "MeshStandardMaterial",
+      "count": 2,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#3b1e08)",
+      "type": "MeshStandardMaterial",
+      "count": 2,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#fbbf24)",
+      "type": "MeshStandardMaterial",
+      "count": 2,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#1a2426)",
+      "type": "MeshStandardMaterial",
+      "count": 2,
+      "castShadow": true,
+      "hasMap": false
+    },
+    {
+      "name": "MeshStandardMaterial (#fef3c7)",
+      "type": "MeshStandardMaterial",
+      "count": 2,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshBasicMaterial (#ffffff)",
+      "type": "MeshBasicMaterial",
+      "count": 2,
+      "castShadow": false,
+      "hasMap": true
+    },
+    {
+      "name": "MeshStandardMaterial (#103766)",
+      "type": "MeshStandardMaterial",
+      "count": 2,
+      "castShadow": false,
+      "hasMap": false
+    },
+    {
+      "name": "MeshBasicMaterial (#ffffff)",
+      "type": "MeshBasicMaterial",
+      "count": 2,
+      "castShadow": false,
+      "hasMap": true
+    }
+  ],
+  "defaultFrustum": {
+    "inside": 292,
+    "outside": 110
+  },
+  "cityFrustum": {
+    "inside": 59,
+    "outside": 343
+  }
+}

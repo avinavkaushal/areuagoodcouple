@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "test": "node --test test/parsersAndStats.test.js test/newBugs.test.js test/landingScreen.test.js test/header.test.js test/ambientBlobs.test.js test/quickNav.test.js test/highFixes.test.js test/mediumFixes.test.js test/lowFixes.test.js",
+    "test": "node --test test/parsersAndStats.test.js test/newBugs.test.js test/landingScreen.test.js test/header.test.js test/ambientBlobs.test.js test/quickNav.test.js test/highFixes.test.js test/mediumFixes.test.js test/lowFixes.test.js test/worldCharactersAndAnimals.test.js test/worldEnvironment.test.js test/worldPopulation.test.js test/worldHUDAndNavigation.test.js test/worldInteractionsAndAudio.test.js test/walkMode.test.js test/placeLastBlock.test.js test/strictModeMount.test.js test/newWorldFeatures.test.js test/freeCam.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -15,7 +15,8 @@
     "gsap": "^3.15.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "tailwindcss": "^4.3.3"
+    "tailwindcss": "^4.3.3",
+    "three": "^0.186.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

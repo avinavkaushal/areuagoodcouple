@@ -114,7 +114,7 @@ function CalendarHeat({ messages }) {
             every single day
           </p>
 
-          {/* Liquid Glass Switcher */}
+          {/* Platform Switcher */}
           {hasMultiplePlatforms && (
             <LiquidGlassSwitcher
               options={filterOptions}

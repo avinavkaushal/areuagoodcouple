@@ -1,0 +1,106 @@
+{
+  "defaultStats": {
+    "q3": {
+      "calls": 293,
+      "shadowCalls": 11,
+      "triangles": 112100,
+      "geometries": 270,
+      "textures": 43,
+      "dpr": 1,
+      "q": 3,
+      "fps": 59
+    },
+    "q2": {
+      "calls": 293,
+      "shadowCalls": 15,
+      "triangles": 111984,
+      "geometries": 274,
+      "textures": 43,
+      "dpr": 1.5,
+      "q": 2,
+      "fps": 59
+    },
+    "q1": {
+      "calls": 297,
+      "shadowCalls": 18,
+      "triangles": 111406,
+      "geometries": 277,
+      "textures": 43,
+      "dpr": 1.25,
+      "q": 1,
+      "fps": 59
+    },
+    "q0": {
+      "calls": 289,
+      "shadowCalls": 15,
+      "triangles": 109176,
+      "geometries": 277,
+      "textures": 43,
+      "dpr": 1,
+      "q": 0,
+      "fps": 59
+    }
+  },
+  "cityStats": {
+    "q3": {
+      "calls": 92,
+      "shadowCalls": 18,
+      "triangles": 62698,
+      "geometries": 304,
+      "textures": 49,
+      "dpr": 1,
+      "q": 3,
+      "fps": 59
+    },
+    "q2": {
+      "calls": 86,
+      "shadowCalls": 11,
+      "triangles": 62186,
+      "geometries": 305,
+      "textures": 49,
+      "dpr": 1.5,
+      "q": 2,
+      "fps": 59
+    },
+    "q1": {
+      "calls": 88,
+      "shadowCalls": 11,
+      "triangles": 61210,
+      "geometries": 305,
+      "textures": 49,
+      "dpr": 1.25,
+      "q": 1,
+      "fps": 59
+    },
+    "q0": {
+      "calls": 82,
+      "shadowCalls": 11,
+      "triangles": 60414,
+      "geometries": 305,
+      "textures": 49,
+      "dpr": 1,
+      "q": 0,
+      "fps": 59
+    }
+  },
+  "walkStats": {
+    "calls": 246,
+    "shadowCalls": 15,
+    "triangles": 108184,
+    "geometries": 306,
+    "textures": 49,
+    "dpr": 1,
+    "q": 3,
+    "fps": 47
+  },
+  "previewStats": {
+    "calls": 293,
+    "shadowCalls": 11,
+    "triangles": 112100,
+    "geometries": 270,
+    "textures": 43,
+    "dpr": 1,
+    "q": 3,
+    "fps": 60
+  }
+}

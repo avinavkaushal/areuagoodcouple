@@ -1,0 +1,130 @@
+{
+  "captures": {
+    "freecam-fly-forward.png": {
+      "x": "0.38",
+      "y": "1.82",
+      "z": "1.81",
+      "mode": "fly"
+    },
+    "freecam-ceiling-y38.png": {
+      "y": "38.00"
+    },
+    "freecam-floor-y04.png": {
+      "y": "0.40"
+    },
+    "freecam-rolled.png": {
+      "roll": "0.700"
+    },
+    "freecam-leveled-r.png": {
+      "roll": "0.000"
+    },
+    "freecam-escape-orbit-drag.png": {
+      "snapDiffMeters": 0.026315006223009165
+    },
+    "freecam-preset-click.png": {
+      "mode": "fly",
+      "roll": 0
+    },
+    "freecam-fly-to-walk.png": {
+      "mode": "walk",
+      "playerMode": "walk",
+      "fov": 70,
+      "y": "1.65",
+      "hintVisible": true
+    },
+    "freecam-park-fountain-12ms.png": {
+      "x": "23.90",
+      "y": "2.47",
+      "z": "30.49",
+      "speed": "12.0"
+    }
+  },
+  "metrics": {
+    "avgCpuMs": 3.360000000149012,
+    "activeFps": 59,
+    "idleFps": 56,
+    "idleProfile": "idle",
+    "heapBeforeMB": "117.35",
+    "heapAfterMB": "123.90",
+    "heapDiffMB": "6.55"
+  },
+  "hazards": [
+    {
+      "id": "hazard-ceiling-bound-north",
+      "category": "ground-edge void / fog seams",
+      "location": "y=38.0m looking North (-Z bound = -70m)",
+      "severity": "Low / Visual limitation",
+      "observation": "Ground road extends to z=-85m before sky horizon gradient takes over. Fog blends ground into distant sky smoothly without hard raster seams, but buildings terminate beyond z=-60m."
+    },
+    {
+      "id": "hazard-ceiling-bound-south",
+      "category": "ground-edge void / fog seams",
+      "location": "y=38.0m looking South (+Z bound = +90m)",
+      "severity": "Low / Visual limitation",
+      "observation": "Looking South across the extended road toward +90m, the road asphalt and sidewalk tiles fade gracefully into horizon fog with no abrupt clipping holes."
+    },
+    {
+      "id": "hazard-ceiling-bound-east",
+      "category": "ground-edge void / fog seams",
+      "location": "y=38.0m looking East (+X bound = +150m)",
+      "severity": "Low / Visual limitation",
+      "observation": "Distant cityscape skyline meshes terminate near x=120m. Beyond x=130m looking down, empty ground perimeter meets the horizon fog."
+    },
+    {
+      "id": "hazard-ceiling-bound-west",
+      "category": "ground-edge void / fog seams",
+      "location": "y=38.0m looking West (-X bound = -150m)",
+      "severity": "Low / Visual limitation",
+      "observation": "Park grass plane ends near x=-80m; at x=-130m altitude 38m, western background is mostly sky fog gradient."
+    },
+    {
+      "id": "hazard-culling-shop-props",
+      "category": "culling pop-in",
+      "location": "35m from café shop front (z = 35m)",
+      "severity": "Minimal",
+      "observation": "Shop props (cups, bottles, espresso machine) remain in scene graph. Due to perspective projection at 35m, smaller details drop below 1 pixel footprint but no pop-in popping occurs."
+    },
+    {
+      "id": "hazard-culling-park-props",
+      "category": "culling pop-in",
+      "location": "38.9m from park gazebo/fountain",
+      "severity": "None",
+      "observation": "Park gazebo, swing, slide, and fountain geometry are rendered without aggressive frustum cull pop-in."
+    },
+    {
+      "id": "hazard-culling-city-dressing",
+      "category": "culling pop-in",
+      "location": "85m down the avenue road",
+      "severity": "Low",
+      "observation": "Street bollards, trash cans, and scooters at >90m distance naturally dissolve into the depth fog."
+    },
+    {
+      "id": "hazard-culling-hedges-foliage",
+      "category": "culling pop-in",
+      "location": "Park aerial view over botanical hedges",
+      "severity": "None",
+      "observation": "Instanced hedge leaves and tree canopy clusters render consistently across angles."
+    },
+    {
+      "id": "hazard-lamp-glow-sprites",
+      "category": "sprite transparency / camera clipping",
+      "location": "0.8m from street lamp head glow sprite",
+      "severity": "Low / Expected Sprite Behavior",
+      "observation": "When camera flies within < 0.3m of the billboarded glow sprite, the near clipping plane (0.1m) cuts through the sprite quad, causing a sharp polygon clip line."
+    },
+    {
+      "id": "hazard-floor-underside-geometry",
+      "category": "ground clearance & backfaces",
+      "location": "y=0.4m near sidewalk curb and kiosk deck",
+      "severity": "Low / Non-blocking",
+      "observation": "The 0.4m floor clamp successfully prevents the camera eye from descending beneath the ground plane (y=0.0) or curb tops (y=0.15m). Sidewalk and deck slabs have vertical side bevels, so no unrendered backfaces or hollow mesh voids are exposed."
+    },
+    {
+      "id": "hazard-park-fountain-spray-and-hedge",
+      "category": "particle & instanced mesh intersection",
+      "location": "Inside fountain spray column and 0.1m from hedge leaf instance",
+      "severity": "Informational",
+      "observation": "Because freecam has no-clip by design, the camera passes through fountain particles and hedge instanced leaves smoothly. Near plane (0.1m) clips individual leaf quads cleanly with zero Z-fighting or shader errors."
+    }
+  ]
+}

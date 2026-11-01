@@ -1,0 +1,126 @@
+{
+  "openCloseCycles": [
+    {
+      "cycle": 1,
+      "openCanvases": 1,
+      "closedCanvases": 0
+    },
+    {
+      "cycle": 2,
+      "openCanvases": 1,
+      "closedCanvases": 0
+    },
+    {
+      "cycle": 3,
+      "openCanvases": 1,
+      "closedCanvases": 0
+    },
+    {
+      "cycle": 4,
+      "openCanvases": 1,
+      "closedCanvases": 0
+    },
+    {
+      "cycle": 5,
+      "openCanvases": 1,
+      "closedCanvases": 0
+    }
+  ],
+  "audioGestureVerification": {
+    "beforeGesture": {
+      "actx": null,
+      "isMuted": false
+    },
+    "afterGesture": {
+      "actxState": "suspended",
+      "hasAudioCtx": true,
+      "isMuted": false
+    }
+  },
+  "timeOfDayStats": {
+    "dusk": {
+      "label": "Dusk",
+      "hour": 18.2,
+      "preset": "Dusk",
+      "calls": 167,
+      "shadowCalls": 19,
+      "triangles": 86962,
+      "pixels": 1170720
+    },
+    "night": {
+      "label": "Night",
+      "hour": 21.5,
+      "preset": "Night",
+      "calls": 167,
+      "shadowCalls": 0,
+      "triangles": 81086,
+      "pixels": 1170720
+    },
+    "dawn": {
+      "label": "Dawn",
+      "hour": 6.2,
+      "preset": "Dawn",
+      "calls": 168,
+      "shadowCalls": 0,
+      "triangles": 81088,
+      "pixels": 1170720
+    },
+    "noon": {
+      "label": "Noon",
+      "hour": 12,
+      "preset": "Noon",
+      "calls": 165,
+      "shadowCalls": 0,
+      "triangles": 81034,
+      "pixels": 1170720
+    }
+  },
+  "cutsceneStats": {
+    "start": {
+      "label": "Cutscene Start",
+      "hour": 18.2,
+      "preset": "Dusk",
+      "calls": 246,
+      "shadowCalls": 0,
+      "triangles": 95838,
+      "pixels": 1170720
+    },
+    "mid": {
+      "label": "Cutscene Mid",
+      "hour": 18.2,
+      "preset": "Dusk",
+      "calls": 141,
+      "shadowCalls": 11,
+      "triangles": 85618,
+      "pixels": 1170720
+    },
+    "overlayInfo": {
+      "visible": true,
+      "text": "❤️I love youI • L • UTap or press any key to dismiss"
+    }
+  },
+  "interactiveReactions": {
+    "count": 11,
+    "ids": [
+      "jenga_blocks",
+      "mug_0",
+      "mug_1",
+      "tuk_tuk",
+      "menu_board",
+      "counter_gate",
+      "strayDog",
+      "catA",
+      "catB",
+      "street_lamps",
+      "shop_sign"
+    ]
+  },
+  "previewVerification": {
+    "calls": 359,
+    "shadowCalls": 15,
+    "triangles": 110500,
+    "pixels": 1170720,
+    "canvasCount": 1
+  },
+  "consoleErrors": []
+}

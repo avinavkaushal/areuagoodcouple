@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useEffect } from 'react';
+import { useState, useRef, useMemo, useEffect, lazy, Suspense } from 'react';
 import bgWebm from './assets/output.webm';
 import bgMp4 from './assets/output.mp4';
 import { parseChatFile, parseChatFiles, applyNicknameMapping } from './lib/parseChat';
@@ -39,7 +39,23 @@ import FaqAccordion from './components/landing/FaqAccordion';
 import SiteFooter from './components/landing/SiteFooter';
 import SiteHeader from './components/landing/SiteHeader';
 
+import { useCafePhotos } from './hooks/useCafePhotos';
+
+const Env3D = lazy(() => import('./components/Env3D'));
+
 function App() {
+  const [is3DOpen, setIs3DOpen] = useState(() => {
+    if (typeof window !== 'undefined' && window.location && window.location.search) {
+      return (
+        window.location.search.includes('3d') ||
+        window.location.search.includes('debug') ||
+        window.location.search.includes('audit') ||
+        window.location.search.includes('eco')
+      );
+    }
+    return false;
+  });
+  const { photos, addFiles, clear: clearPhotos } = useCafePhotos();
   const [messages, setMessages] = useState(null);
   const [senders, setSenders] = useState(null);
   const [rawSenders, setRawSenders] = useState(null);
@@ -528,6 +544,17 @@ function App() {
     setPendingAdditionalChat(null);
   };
 
+  const handleResetChat = () => {
+    setMessages(null);
+    setSenders(null);
+    setRawSenders(null);
+    setPlatform(null);
+    setLoadedPlatforms({});
+    setPendingChat(null);
+    setPendingAdditionalChat(null);
+    setErrorMessage(null);
+  };
+
   const handleRemovePlatform = (platformKey) => {
     const next = { ...loadedPlatforms };
     delete next[platformKey];
@@ -539,17 +566,6 @@ function App() {
     setLoadedPlatforms(next);
     setPlatform(remainingKeys[0]);
     setRawSenders(next[remainingKeys[0]].rawSenders);
-  };
-
-  const handleResetChat = () => {
-    setMessages(null);
-    setSenders(null);
-    setRawSenders(null);
-    setPlatform(null);
-    setLoadedPlatforms({});
-    setPendingChat(null);
-    setPendingAdditionalChat(null);
-    setErrorMessage(null);
   };
 
   // Re-map messages when settings are modified inside dashboard
@@ -631,10 +647,25 @@ function App() {
                 onSelectTab={setExportGuideTab}
               />
               <FaqAccordion />
-              <SiteFooter />
+              <SiteFooter
+                onUnlock={() => setIs3DOpen(true)}
+                photos={photos}
+                addFiles={addFiles}
+                clearPhotos={clearPhotos}
+              />
             </div>
           )}
         </div>
+
+        {is3DOpen && (
+          <Suspense fallback={null}>
+            <Env3D
+              photos={photos}
+              message="I love you"
+              onClose={() => setIs3DOpen(false)}
+            />
+          </Suspense>
+        )}
       </div>
     );
   }
@@ -780,7 +811,7 @@ function App() {
               </div>
             </div>
 
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col items-center gap-3">
               <GlassButton text="Link &amp; Merge Platform" onClick={handleConfirmAdditionalPlatform} icon="sparkle" />
               <button
                 type="button"
@@ -860,6 +891,16 @@ function App() {
       <SectionErrorBoundary name="Outro">
         <Outro messages={validMessages} senders={senders} />
       </SectionErrorBoundary>
+
+      {is3DOpen && (
+        <Suspense fallback={null}>
+          <Env3D
+            photos={photos}
+            message="I love you"
+            onClose={() => setIs3DOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

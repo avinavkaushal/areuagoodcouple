@@ -323,26 +323,18 @@ export async function startScene(root, options = {}) {
       const frameStart = performance.now();
 
       // Shadow update governor:
-      // Set sun shadow needsUpdate at 10 Hz in active profile, 4 Hz in idle profile & eco mode.
-      // Skip refresh entirely while sun is effectively off (night: sun intensity < ~0.03)
-      const sunIntensity = ctx.sunLight ? ctx.sunLight.intensity : 1.0;
-      const isSunOff = sunIntensity < 0.03;
-
-      if (!isSunOff) {
-        const currentProfile = ctx.pacing?.getProfile() || 'active';
-        const targetShadowHz = (ctx.isEcoMode || currentProfile === 'idle') ? 4 : 10;
-        ctx.shadowUpdateHz = targetShadowHz;
-        shadowUpdateAccumulator += dtReal * 1000;
-        const shadowIntervalMs = 1000 / targetShadowHz;
-        if (shadowUpdateAccumulator >= shadowIntervalMs) {
-          shadowUpdateAccumulator = 0;
-          ctx.renderer.shadowMap.needsUpdate = true;
-          if (ctx.sunLight?.shadow) {
-            ctx.sunLight.shadow.needsUpdate = true;
-          }
+      // Set sun shadow needsUpdate at 15 Hz in active profile, 4 Hz in idle profile & eco mode
+      const currentProfile = ctx.pacing?.getProfile() || 'active';
+      const targetShadowHz = (ctx.isEcoMode || currentProfile === 'idle') ? 4 : 15;
+      ctx.shadowUpdateHz = targetShadowHz;
+      shadowUpdateAccumulator += dtReal * 1000;
+      const shadowIntervalMs = 1000 / targetShadowHz;
+      if (shadowUpdateAccumulator >= shadowIntervalMs) {
+        shadowUpdateAccumulator = 0;
+        ctx.renderer.shadowMap.needsUpdate = true;
+        if (ctx.sunLight?.shadow) {
+          ctx.sunLight.shadow.needsUpdate = true;
         }
-      } else {
-        ctx.shadowUpdateHz = 0;
       }
 
       // Draw calls & triangles tracking: only in debug mode

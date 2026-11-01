@@ -1352,7 +1352,7 @@ export function setupCity(ctx) {
     localDisposables.push(sdSignMat);
     const sdSign = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.80, 0.82, 0.08), makeSignBoxMaterials(sdSignMat));
     sdSign.position.set(0, 2.85, bd / 2 + 0.04);
-    sdSign.castShadow = false;
+    sdSign.castShadow = true;
     sdSign.receiveShadow = true;
     sdGroup.add(sdSign);
 
@@ -1360,7 +1360,7 @@ export function setupCity(ctx) {
     const roundBadge = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.10, 18), sdYellowMat);
     roundBadge.rotation.z = Math.PI / 2;
     roundBadge.position.set(bw / 2 - 0.05, 3.35, bd / 2 + 0.25);
-    roundBadge.castShadow = false;
+    roundBadge.castShadow = true;
     roundBadge.receiveShadow = true;
     sdGroup.add(roundBadge);
 
@@ -1400,7 +1400,7 @@ export function setupCity(ctx) {
     localDisposables.push(clinicSignMat);
     const clinicSign = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.82, 0.72, 0.08), makeSignBoxMaterials(clinicSignMat));
     clinicSign.position.set(0, 2.65, bd / 2 + 0.04);
-    clinicSign.castShadow = false;
+    clinicSign.castShadow = true;
     clinicSign.receiveShadow = true;
     stallGroup.add(clinicSign);
 
@@ -1414,7 +1414,7 @@ export function setupCity(ctx) {
     });
     const crossBar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.10, 0.10), darkFrameMat);
     crossBar.position.set(-bw / 2 + 0.2, 4.8, bd / 2 + 0.65);
-    crossBar.castShadow = false;
+    crossBar.castShadow = true;
     crossBar.receiveShadow = true;
     stallGroup.add(crossBar);
 
@@ -1443,7 +1443,7 @@ export function setupCity(ctx) {
     // Ground floor Naturals dark grey fascia band
     const natFascia = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.68, 1.35, 0.28), darkFrameMat);
     natFascia.position.set(-bw * 0.14, 3.35, bd / 2 + 0.08);
-    natFascia.castShadow = false;
+    natFascia.castShadow = true;
     natFascia.receiveShadow = true;
     cwGroup.add(natFascia);
 
@@ -1457,7 +1457,7 @@ export function setupCity(ctx) {
     localDisposables.push(natSignMat);
     const natSign = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.54, 0.95, 0.08), makeSignBoxMaterials(natSignMat));
     natSign.position.set(-bw * 0.14, 3.35, bd / 2 + 0.26);
-    natSign.castShadow = false;
+    natSign.castShadow = true;
     natSign.receiveShadow = true;
     cwGroup.add(natSign);
 
@@ -1479,7 +1479,7 @@ export function setupCity(ctx) {
     localDisposables.push(cwEntrySignMat);
     const cwEntrySign = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.95, 0.08), makeSignBoxMaterials(cwEntrySignMat));
     cwEntrySign.position.set(bw * 0.34, 2.25, bd / 2 + 0.04);
-    cwEntrySign.castShadow = false;
+    cwEntrySign.castShadow = true;
     cwEntrySign.receiveShadow = true;
     cwGroup.add(cwEntrySign);
 
@@ -1498,14 +1498,14 @@ export function setupCity(ctx) {
     localDisposables.push(cwUpperSignMat);
     const cwUpperSign = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.92, 0.08), makeSignBoxMaterials(cwUpperSignMat));
     cwUpperSign.position.set(-0.3, 7.65, bd / 2 + 0.04);
-    cwUpperSign.castShadow = false;
+    cwUpperSign.castShadow = true;
     cwUpperSign.receiveShadow = true;
     cwGroup.add(cwUpperSign);
 
     // 3rd Floor Window with white frame & slot windows
     const win3Frame = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.1, 0.14), whiteAcpMat);
     win3Frame.position.set(-0.3, 10.6, bd / 2 + 0.03);
-    win3Frame.castShadow = false;
+    win3Frame.castShadow = true;
     win3Frame.receiveShadow = true;
     cwGroup.add(win3Frame);
     const win3Glass = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.85, 0.16), darkGlassMat);
@@ -1516,7 +1516,7 @@ export function setupCity(ctx) {
     [5.2, 8.6, 12.0].forEach((wy) => {
       const slotFrame = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.55, 0.14), whiteAcpMat);
       slotFrame.position.set(bw / 2 - 0.72, wy, bd / 2 + 0.03);
-      slotFrame.castShadow = false;
+      slotFrame.castShadow = true;
       slotFrame.receiveShadow = true;
       cwGroup.add(slotFrame);
       const slotGlass = new THREE.Mesh(new THREE.BoxGeometry(1.30, 0.40, 0.16), darkGlassMat);
@@ -1553,7 +1553,7 @@ export function setupCity(ctx) {
     // Recessed grey vertical shaft on right (+X side, bordering Chung Wah)
     const sideShaft = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.30, bh * 0.96, bd * 0.92), lightGreyShaftMat);
     sideShaft.position.set(bw * 0.35, (bh * 0.96) / 2 - 0.2, -0.15);
-    sideShaft.castShadow = false;
+    sideShaft.castShadow = true;
     sideShaft.receiveShadow = true;
     chGroup.add(sideShaft);
 
@@ -1564,7 +1564,7 @@ export function setupCity(ctx) {
     [8.2, 12.0].forEach((fy) => {
       const sill = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.28, 0.28, 0.18), tanCladMat);
       sill.position.set(-bw * 0.14, fy - winH / 2 - 0.14, bd / 2 + 0.08);
-      sill.castShadow = false;
+      sill.castShadow = true;
       sill.receiveShadow = true;
       chGroup.add(sill);
 
@@ -1587,7 +1587,7 @@ export function setupCity(ctx) {
     localDisposables.push(caramelKanSignMat);
     const caramelKanSign = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.95, 0.08), makeSignBoxMaterials(caramelKanSignMat));
     caramelKanSign.position.set(-bw * 0.18, 2.75, bd / 2 + 0.04);
-    caramelKanSign.castShadow = false;
+    caramelKanSign.castShadow = true;
     caramelKanSign.receiveShadow = true;
     chGroup.add(caramelKanSign);
 
@@ -1601,7 +1601,7 @@ export function setupCity(ctx) {
     const circleCasing = new THREE.Mesh(new THREE.CylinderGeometry(circleRadius, circleRadius, circleDepth, 36), signCasingMat);
     circleCasing.rotation.x = Math.PI / 2;
     circleCasing.position.set(circleX, circleY, bd / 2 + circleDepth / 2);
-    circleCasing.castShadow = false;
+    circleCasing.castShadow = true;
     circleCasing.receiveShadow = true;
     chGroup.add(circleCasing);
 
@@ -1647,7 +1647,7 @@ export function setupCity(ctx) {
     // Upper floor cream center inset panel & twin dark windows
     const creamInset = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.72, 4.2, 0.12), creamPanelMat);
     creamInset.position.set(0, 10.6, bd / 2 + 0.02);
-    creamInset.castShadow = false;
+    creamInset.castShadow = true;
     creamInset.receiveShadow = true;
     chouseGroup.add(creamInset);
 
@@ -1668,7 +1668,7 @@ export function setupCity(ctx) {
     localDisposables.push(labelsFasciaMat);
     const labelsBoard = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.65, 2.3, 0.08), makeSignBoxMaterials(labelsFasciaMat));
     labelsBoard.position.set(0, 6.2, bd / 2 + 0.04);
-    labelsBoard.castShadow = false;
+    labelsBoard.castShadow = true;
     labelsBoard.receiveShadow = true;
     chouseGroup.add(labelsBoard);
 
@@ -1689,13 +1689,13 @@ export function setupCity(ctx) {
 
     const chMainSign = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.05, 0.08), makeSignBoxMaterials(cornerHouseSignMat));
     chMainSign.position.set(-0.4, 3.85, bd / 2 + 0.04);
-    chMainSign.castShadow = false;
+    chMainSign.castShadow = true;
     chMainSign.receiveShadow = true;
     chouseGroup.add(chMainSign);
 
     const chSubSign = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.62, 0.06), makeSignBoxMaterials(cornerSubSignMat));
     chSubSign.position.set(-0.4, 2.85, bd / 2 + 0.03);
-    chSubSign.castShadow = false;
+    chSubSign.castShadow = true;
     chSubSign.receiveShadow = true;
     chouseGroup.add(chSubSign);
 
@@ -1710,12 +1710,12 @@ export function setupCity(ctx) {
     [-2.5, 0.9].forEach((px) => {
       const wPillar = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.35, 0.36), whiteAcpMat);
       wPillar.position.set(px, 0.45, bd / 2 + 1.1);
-      wPillar.castShadow = false;
+      wPillar.castShadow = true;
       wPillar.receiveShadow = true;
       chouseGroup.add(wPillar);
       const globe = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), warmLitInteriorMat);
       globe.position.set(px, 1.22, bd / 2 + 1.1);
-      globe.castShadow = false;
+      globe.castShadow = true;
       chouseGroup.add(globe);
     });
 
@@ -1760,13 +1760,13 @@ export function setupCity(ctx) {
     // Post stands behind the sign plate (Z = 4.11) so it never intersects or obstructs the front logo
     const pPost = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 2.25, 12), darkFrameMat);
     pPost.position.set(5.2, -0.19 + 2.25 / 2, 4.11);
-    pPost.castShadow = false;
+    pPost.castShadow = true;
     cityGroup.add(pPost);
 
     // Mounting clamp bracket connecting post to back of sign plate
     const pBracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.28, 0.05), darkFrameMat);
     pBracket.position.set(5.2, 2.02, 4.14);
-    pBracket.castShadow = false;
+    pBracket.castShadow = true;
     cityGroup.add(pBracket);
 
     const pBoardMat = new THREE.MeshBasicMaterial({
@@ -1778,7 +1778,7 @@ export function setupCity(ctx) {
     localDisposables.push(pBoardMat);
     const pBoard = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.58, 0.04), makeSignBoxMaterials(pBoardMat));
     pBoard.position.set(5.2, 2.15, 4.17);
-    pBoard.castShadow = false;
+    pBoard.castShadow = true;
     cityGroup.add(pBoard);
     ctx.addCircleCollider?.(5.2, 4.12, 0.15);
 
@@ -1806,7 +1806,7 @@ export function setupCity(ctx) {
       localDisposables.push(itemSignMat);
       const itemBox = new THREE.Mesh(new THREE.BoxGeometry(0.80, 0.42, 0.04), makeSignBoxMaterials(itemSignMat));
       itemBox.position.set(0.3 + idx * 0.98, 2.65, 2.36);
-      itemBox.castShadow = false;
+      itemBox.castShadow = true;
       itemBox.receiveShadow = true;
       stallsGroup.add(itemBox);
     });
@@ -1844,14 +1844,14 @@ export function setupCity(ctx) {
     // Red vertical accent fin on left side edge (-X corner facing closed stalls, seen in Image 4)
     const redFin = new THREE.Mesh(new THREE.BoxGeometry(0.45, bh * 0.72, 1.2), redAccentMat);
     redFin.position.set(-bw / 2 + 0.15, bh * 0.52, bd / 2 - 0.35);
-    redFin.castShadow = false;
+    redFin.castShadow = true;
     redFin.receiveShadow = true;
     svGroup.add(redFin);
 
     // Upper 2nd & 3rd floor dark grey structural portal frame
     const upperFrame = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.68, 6.2, 0.24), darkFrameMat);
     upperFrame.position.set(0, 11.8, bd / 2 + 0.06);
-    upperFrame.castShadow = false;
+    upperFrame.castShadow = true;
     upperFrame.receiveShadow = true;
     svGroup.add(upperFrame);
 
@@ -1876,7 +1876,7 @@ export function setupCity(ctx) {
     localDisposables.push(apolloSignMat);
     const apolloSign = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.80, 0.92, 0.08), makeSignBoxMaterials(apolloSignMat));
     apolloSign.position.set(0, 11.85, bd / 2 + 0.22);
-    apolloSign.castShadow = false;
+    apolloSign.castShadow = true;
     apolloSign.receiveShadow = true;
     svGroup.add(apolloSign);
 
@@ -1890,7 +1890,7 @@ export function setupCity(ctx) {
     localDisposables.push(svBandMat);
     const svBand = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.82, 0.78, 0.06), makeSignBoxMaterials(svBandMat));
     svBand.position.set(0, 8.25, bd / 2 + 0.03);
-    svBand.castShadow = false;
+    svBand.castShadow = true;
     svBand.receiveShadow = true;
     svGroup.add(svBand);
 
@@ -1904,7 +1904,7 @@ export function setupCity(ctx) {
     localDisposables.push(bodycraftSignMat);
     const bodycraftSign = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.80, 2.25, 0.08), makeSignBoxMaterials(bodycraftSignMat));
     bodycraftSign.position.set(0, 6.45, bd / 2 + 0.04);
-    bodycraftSign.castShadow = false;
+    bodycraftSign.castShadow = true;
     bodycraftSign.receiveShadow = true;
     svGroup.add(bodycraftSign);
 
@@ -1918,7 +1918,7 @@ export function setupCity(ctx) {
     localDisposables.push(jockeySignMat);
     const jockeySign = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.80, 1.05, 0.08), makeSignBoxMaterials(jockeySignMat));
     jockeySign.position.set(0, 4.45, bd / 2 + 0.04);
-    jockeySign.castShadow = false;
+    jockeySign.castShadow = true;
     jockeySign.receiveShadow = true;
     svGroup.add(jockeySign);
 
@@ -1933,7 +1933,7 @@ export function setupCity(ctx) {
     // Roadside vertical Jockey totem at -X corner of steps (grounded on sidewalk plinth base)
     const totemBase = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.59, 0.30), darkFrameMat);
     totemBase.position.set(-bw / 2 + 0.5, -0.19 + 0.59 / 2, bd / 2 + 1.15);
-    totemBase.castShadow = false;
+    totemBase.castShadow = true;
     totemBase.receiveShadow = true;
     svGroup.add(totemBase);
 
@@ -1949,7 +1949,7 @@ export function setupCity(ctx) {
 
     const totemCap = new THREE.Mesh(new THREE.BoxGeometry(1.00, 0.06, 0.26), darkFrameMat);
     totemCap.position.set(-bw / 2 + 0.5, 2.05 + 0.03, bd / 2 + 1.15);
-    totemCap.castShadow = false;
+    totemCap.castShadow = true;
     totemCap.receiveShadow = true;
     svGroup.add(totemCap);
 
@@ -1979,7 +1979,7 @@ export function setupCity(ctx) {
     const crownH = 3.2;
     const bodyH = bh - crownH; // 12.0m
 
-    // Concrete/grey lower body
+    // Concrete/grey lower body (stops at Y = 11.8, zero overlap with blue crown or roof)
     const hgBody = new THREE.Mesh(new THREE.BoxGeometry(bw, bodyH, bd), greyConcreteMat);
     hgBody.position.set(0, bodyH / 2 - 0.2, 0);
     hgBody.castShadow = true;
@@ -1989,7 +1989,7 @@ export function setupCity(ctx) {
     // Blue top floor fascia / crown (sits on top from Y = 11.8 to 15.0, single non-overlapping roof surface)
     const blueCrown = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.08, crownH, bd + 0.08), blueTopMat);
     blueCrown.position.set(0, bodyH - 0.2 + crownH / 2, 0);
-    blueCrown.castShadow = false;
+    blueCrown.castShadow = true;
     blueCrown.receiveShadow = true;
     hgGroup.add(blueCrown);
 
@@ -2015,7 +2015,7 @@ export function setupCity(ctx) {
     [-bw * 0.42, 0, bw * 0.42].forEach((px) => {
       const oPillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.2, 0.28), orangeBrandMat);
       oPillar.position.set(px, 1.5, bd / 2 + 0.08);
-      oPillar.castShadow = false;
+      oPillar.castShadow = true;
       oPillar.receiveShadow = true;
       hgGroup.add(oPillar);
     });

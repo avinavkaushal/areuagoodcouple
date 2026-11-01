@@ -10,15 +10,12 @@ export function setupQuality(ctx) {
     }
   }
 
-  // Auto mode (default ON, persisted, manual choice overrides it)
-  let isAuto = true;
+  // Auto mode: default OFF (Manual mode)
+  let isAuto = false;
   let savedLevel = null;
   if (typeof localStorage !== 'undefined') {
     try {
-      const savedAutoStr = localStorage.getItem('tb_quality_auto');
-      if (savedAutoStr !== null) {
-        isAuto = savedAutoStr === 'true';
-      }
+      // Note: Persisted 'tb_quality_auto' must not force a level on load
       const savedLevelStr = localStorage.getItem('tb_quality_level');
       if (savedLevelStr !== null) {
         const parsed = parseInt(savedLevelStr, 10);
@@ -29,21 +26,18 @@ export function setupQuality(ctx) {
     } catch {}
   }
 
-  // URL overrides: ?q= disables Auto mode, ?auto=0 or ?auto=false disables Auto mode
+  // URL overrides: ?q= disables Auto mode, ?auto=1 or ?auto=true enables Auto mode
   const isForced = forcedLevel !== null;
-  if (isForced) {
-    isAuto = false;
-  }
   if (typeof window !== 'undefined' && window.location?.search) {
-    if (window.location.search.includes('auto=0') || window.location.search.includes('auto=false')) {
-      isAuto = false;
+    if (window.location.search.includes('auto=1') || window.location.search.includes('auto=true')) {
+      isAuto = true;
     }
   }
 
   let startLevel = 3;
   if (forcedLevel !== null) {
     startLevel = forcedLevel;
-  } else if (!isAuto && savedLevel !== null) {
+  } else if (savedLevel !== null) {
     startLevel = savedLevel;
   }
 
@@ -160,9 +154,9 @@ export function setupQuality(ctx) {
       ctx.bloomPass.enabled = !ctx.isEcoMode;
     }
 
-    // Drop any full-resolution extra pass below the top quality level
+    // Color grade pass: preserved whenever not in Eco mode
     if (ctx.colorGradePass) {
-      ctx.colorGradePass.enabled = (!ctx.isEcoMode && currentLevel >= 3);
+      ctx.colorGradePass.enabled = !ctx.isEcoMode;
     }
 
     // 4. Point light shadows: keep off at all levels unless q3, active profile, and not in Eco mode
@@ -215,17 +209,18 @@ export function setupQuality(ctx) {
 
   // =========================================================================
   // THERMAL GOVERNOR
-  // Auto mode (default ON, persisted, manual choice overrides it)
-  // a) Compute Pressure API: drop 1 level on 'serious', 2 on 'critical'
-  // b) Frame-time fallback: drop 1 level if rolling CPU > 70% budget or fps < 90% target for 10s
-  //    Order: pixel ratio -> shadow Hz -> bloom resolution -> optional effects
-  //    Step back up after 60s stable headroom (hysteresis)
-  // c) Status reported to ?perf=1 overlay
+  // Auto mode (default OFF, Manual mode default, user's chosen level preserved)
+  // Restrict the governor so it MAY ONLY CHANGE:
+  // 1. Pixel ratio (never below 1.0)
+  // 2. Bloom resolution
+  // 3. FPS cap
+  // It MUST NEVER touch shadows, lights, exposure, or colour grade.
   // =========================================================================
   let governorReason = isAuto ? 'Normal' : 'Manual override';
   let currentPressureState = 'nominal';
   let hasPressureObserver = false;
   let pressureObserver = null;
+  let governorTier = 0; // 0: full, 1: mild throttle, 2: medium throttle
 
   let overBudgetTimer = 0;
   let stableHeadroomTimer = 0;
@@ -233,9 +228,43 @@ export function setupQuality(ctx) {
   let rollingFps = 60.0;
   let cooldownUntil = 0;
 
+  function applyGovernorThrottle(tier) {
+    governorTier = Math.max(0, Math.min(2, tier));
+    const w = (ctx.root && ctx.root.clientWidth) || (typeof window !== 'undefined' ? window.innerWidth : 1920);
+    const h = (ctx.root && ctx.root.clientHeight) || (typeof window !== 'undefined' ? window.innerHeight : 1080);
+    const devicePr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+
+    // 1. Pixel ratio: capped at 1.5 (tier 0), 1.25 (tier 1), 1.0 (tier 2), NEVER below 1.0
+    const dprCap = governorTier === 0 ? 1.5 : (governorTier === 1 ? 1.25 : 1.0);
+    const computedDpr = Math.max(1.0, Math.min(devicePr, dprCap));
+    renderer.setPixelRatio(computedDpr);
+    if (ctx.composer) {
+      ctx.composer.setPixelRatio(computedDpr);
+      ctx.composer.setSize(w, h);
+    }
+
+    // 2. Bloom resolution:
+    if (ctx.bloomPass) {
+      const bloomScale = governorTier === 0 ? 0.5 : (governorTier === 1 ? 0.35 : 0.25);
+      const bloomW = Math.max(1, Math.round(w * bloomScale));
+      const bloomH = Math.max(1, Math.round(h * bloomScale));
+      if (ctx.bloomPass.resolution) ctx.bloomPass.resolution.set(bloomW, bloomH);
+      if (typeof ctx.bloomPass.setSize === 'function') ctx.bloomPass.setSize(bloomW, bloomH);
+    }
+
+    // 3. FPS cap:
+    if (ctx.pacing?.setTargetFps) {
+      const targetFps = governorTier === 0 ? 60 : (governorTier === 1 ? 45 : 30);
+      ctx.pacing.setTargetFps(targetFps);
+    }
+
+    // Note: shadows, lights, exposure, and colour grade remain strictly untouched.
+  }
+
   function updateGovernorState() {
     ctx.thermalGovernorState = {
       level: currentLevel,
+      throttleTier: governorTier,
       mode: isAuto ? 'Auto' : 'Manual',
       isAuto,
       reason: governorReason,
@@ -254,20 +283,15 @@ export function setupQuality(ctx) {
     }
 
     if (state === 'critical') {
-      const targetLevel = Math.max(0, maxAllowedLevel - 2);
-      if (currentLevel > targetLevel) {
-        governorReason = 'Throttled: Compute Pressure (critical)';
-        applyLevel(targetLevel);
-      }
+      governorReason = 'Throttled: Compute Pressure (critical)';
+      applyGovernorThrottle(2);
     } else if (state === 'serious') {
-      const targetLevel = Math.max(0, maxAllowedLevel - 1);
-      if (currentLevel > targetLevel) {
-        governorReason = 'Throttled: Compute Pressure (serious)';
-        applyLevel(targetLevel);
-      }
+      governorReason = 'Throttled: Compute Pressure (serious)';
+      applyGovernorThrottle(1);
     } else if (state === 'nominal' || state === 'fair') {
       if (governorReason.includes('Compute Pressure')) {
-        governorReason = 'Recovering (Pressure normal)';
+        governorReason = 'Recovered (Pressure normal)';
+        applyGovernorThrottle(0);
       }
     }
     updateGovernorState();
@@ -344,13 +368,13 @@ export function setupQuality(ctx) {
       overBudgetTimer += elapsed;
       stableHeadroomTimer = 0;
 
-      if (overBudgetTimer >= 10.0 && currentLevel > 0) {
-        const newLevel = currentLevel - 1;
+      if (overBudgetTimer >= 10.0 && governorTier < 2) {
+        const newTier = governorTier + 1;
         governorReason = rollingCpuMs > thresholdCpu
           ? `Throttled: Frame CPU ${rollingCpuMs.toFixed(1)}ms > 70% budget (${thresholdCpu.toFixed(1)}ms)`
           : `Throttled: FPS ${Math.round(rollingFps)} < 90% target (${Math.round(thresholdFps)})`;
-        console.log(`[Thermal Governor] Stepping down to Level ${newLevel}: ${governorReason}`);
-        applyLevel(newLevel);
+        console.log(`[Thermal Governor] Stepping down throttle tier to ${newTier}: ${governorReason}`);
+        applyGovernorThrottle(newTier);
         cooldownUntil = now + 1000;
         overBudgetTimer = 0;
       }
@@ -362,14 +386,14 @@ export function setupQuality(ctx) {
       if (isStableHeadroom) {
         stableHeadroomTimer += elapsed;
 
-        if (stableHeadroomTimer >= 60.0 && currentLevel < maxAllowedLevel) {
-          const newLevel = currentLevel + 1;
+        if (stableHeadroomTimer >= 60.0 && governorTier > 0) {
+          const newTier = governorTier - 1;
           governorReason = `Recovered: Stable headroom for 60s (${rollingCpuMs.toFixed(1)}ms / ${budgetMs.toFixed(1)}ms)`;
-          console.log(`[Thermal Governor] Stepping up to Level ${newLevel}: ${governorReason}`);
-          applyLevel(newLevel);
+          console.log(`[Thermal Governor] Stepping up throttle tier to ${newTier}: ${governorReason}`);
+          applyGovernorThrottle(newTier);
           cooldownUntil = now + 1000;
           stableHeadroomTimer = 0;
-        } else if (currentLevel === maxAllowedLevel) {
+        } else if (governorTier === 0) {
           governorReason = `Normal (Headroom: ${(budgetMs - rollingCpuMs).toFixed(1)}ms)`;
         }
       } else {
@@ -388,12 +412,20 @@ export function setupQuality(ctx) {
       try { localStorage.setItem('tb_quality_auto', String(isAuto)); } catch {}
     }
     governorReason = isAuto ? 'Normal' : 'Manual override';
+    if (!isAuto) {
+      applyGovernorThrottle(0);
+      applyLevel(currentLevel);
+    } else {
+      applyGovernorThrottle(governorTier);
+    }
     updateGovernorState();
   };
 
   ctx.setManualQualityLevel = (level) => {
     isAuto = false;
     ctx.isAutoQuality = false;
+    applyGovernorThrottle(0);
+    applyLevel(level);
     if (typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem('tb_quality_auto', 'false');
@@ -401,7 +433,6 @@ export function setupQuality(ctx) {
       } catch {}
     }
     governorReason = 'Manual override';
-    applyLevel(level);
     updateGovernorState();
   };
 

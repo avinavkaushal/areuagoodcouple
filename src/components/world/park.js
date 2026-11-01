@@ -1004,7 +1004,7 @@ export function setupPark(ctx, parentGroup) {
   const parkSignMesh = new THREE.Mesh(parkSignGeo, parkSignMaterials);
   parkSignMesh.position.set(20.5, 2.45, 30.68);
   parkSignMesh.rotation.y = Math.PI;
-  parkSignMesh.castShadow = true;
+  parkSignMesh.castShadow = false;
   parkSignMesh.receiveShadow = true;
   parkGroup.add(parkSignMesh);
 
@@ -1016,7 +1016,7 @@ export function setupPark(ctx, parentGroup) {
   [-0.38, 0.38].forEach((nx) => {
     const nLeg = new THREE.Mesh(noticeLegGeo, municipalGreenMetalMat);
     nLeg.position.set(nx, 0.72, 0);
-    nLeg.castShadow = true;
+    nLeg.castShadow = false;
     noticeGroup.add(nLeg);
   });
   const noticeBoardGeo = track(new THREE.BoxGeometry(0.86, 0.82, 0.05));
@@ -1037,7 +1037,7 @@ export function setupPark(ctx, parentGroup) {
     signCasingMat
   ]);
   noticeBoardMesh.position.set(0, 1.12, 0);
-  noticeBoardMesh.castShadow = true;
+  noticeBoardMesh.castShadow = false;
   noticeBoardMesh.receiveShadow = true;
   noticeGroup.add(noticeBoardMesh);
   parkGroup.add(noticeGroup);
@@ -1738,7 +1738,7 @@ export function setupPark(ctx, parentGroup) {
       const sz = -0.15 + s * 0.105;
       const slat = new THREE.Mesh(seatSlatGeo, benchWoodMat);
       slat.position.set(0, 0.45, sz);
-      slat.castShadow = true;
+      slat.castShadow = false;
       slat.receiveShadow = true;
       b.add(slat);
     }
@@ -1750,7 +1750,7 @@ export function setupPark(ctx, parentGroup) {
       const bSlat = new THREE.Mesh(backSlatGeo, benchWoodMat);
       bSlat.position.set(0, ky, kz);
       bSlat.rotation.x = -0.18;
-      bSlat.castShadow = true;
+      bSlat.castShadow = false;
       bSlat.receiveShadow = true;
       b.add(bSlat);
     }
@@ -2435,7 +2435,7 @@ export function setupPark(ctx, parentGroup) {
   }
   bloomInst.instanceMatrix.needsUpdate = true;
   if (bloomInst.instanceColor) bloomInst.instanceColor.needsUpdate = true;
-  bloomInst.castShadow = true;
+  bloomInst.castShadow = false;
   fountainGroup.add(bloomInst);
 
   // K. 2 fluttering butterflies (4-wing shape + body)
@@ -2505,21 +2505,21 @@ export function setupPark(ctx, parentGroup) {
     const frontLeg = new THREE.Mesh(aLegGeo, swingFrameMat);
     frontLeg.position.set(lx, 1.25, 0.44);
     frontLeg.rotation.x = -0.332;
-    frontLeg.castShadow = true;
+    frontLeg.castShadow = false;
     swingGroup.add(frontLeg);
 
     // Rear leg: positive tilt so top converges at top beam (z ~ 0) and bottom spreads rearward to ground
     const rearLeg = new THREE.Mesh(aLegGeo, swingFrameMat);
     rearLeg.position.set(lx, 1.25, -0.44);
     rearLeg.rotation.x = 0.332;
-    rearLeg.castShadow = true;
+    rearLeg.castShadow = false;
     swingGroup.add(rearLeg);
 
     // Horizontal spreader tie bar forming the crossbar of the 'A'
     const tieBar = new THREE.Mesh(aTieBarGeo, swingFrameMat);
     tieBar.rotation.x = Math.PI * 0.5;
     tieBar.position.set(lx, 0.88, 0);
-    tieBar.castShadow = true;
+    tieBar.castShadow = false;
     swingGroup.add(tieBar);
 
     // Top beam connection gusset
@@ -2549,7 +2549,7 @@ export function setupPark(ctx, parentGroup) {
 
     const seat = new THREE.Mesh(seatGeo, swingSeatMat);
     seat.position.set(0, -1.99, 0);
-    seat.castShadow = true;
+    seat.castShadow = false;
     pivot.add(seat);
 
     swingGroup.add(pivot);
@@ -2612,7 +2612,7 @@ export function setupPark(ctx, parentGroup) {
   [-0.50, 0.50].forEach((gx) => {
     const guardrail = new THREE.Mesh(sideGuardrailGeo, swingGussetMat);
     guardrail.position.set(gx, 1.705, 0.20);
-    guardrail.castShadow = true;
+    guardrail.castShadow = false;
     slideGroup.add(guardrail);
 
     const porthole = new THREE.Mesh(portholeGeo, goldAccentMat);
@@ -2657,14 +2657,14 @@ export function setupPark(ctx, parentGroup) {
     const stringer = new THREE.Mesh(stairStringerGeo, slideFrameMat);
     stringer.position.set(sx, 0.70, 1.23);
     stringer.rotation.x = -0.703;
-    stringer.castShadow = true;
+    stringer.castShadow = false;
     slideGroup.add(stringer);
 
     // Elevated parallel safety handrail (48cm above stringer)
     const handrail = new THREE.Mesh(stairHandrailGeo, swingGussetMat);
     handrail.position.set(sx, 1.18, 1.23);
     handrail.rotation.x = -0.703;
-    handrail.castShadow = true;
+    handrail.castShadow = false;
     slideGroup.add(handrail);
 
     // Upright vertical balusters linking stringer directly to handrail
@@ -2672,14 +2672,14 @@ export function setupPark(ctx, parentGroup) {
       const yStr = 0.70 - 1.1818 * (bz - 1.23);
       const bal = new THREE.Mesh(balusterGeo, slideFrameMat);
       bal.position.set(sx, yStr + 0.24, bz);
-      bal.castShadow = true;
+      bal.castShadow = false;
       slideGroup.add(bal);
     });
 
     // Ground-level newel post at the stair entrance
     const newel = new THREE.Mesh(newelPostGeo, slideFrameMat);
     newel.position.set(sx, 0.27, 1.78);
-    newel.castShadow = true;
+    newel.castShadow = false;
     slideGroup.add(newel);
 
     const cap = new THREE.Mesh(newelCapGeo, goldAccentMat);
@@ -2700,7 +2700,7 @@ export function setupPark(ctx, parentGroup) {
     const sz = 1.78 - tFrac * 1.10;
     const step = new THREE.Mesh(stepTreadGeo, swingGussetMat);
     step.position.set(0, sy + 0.018, sz);
-    step.castShadow = true;
+    step.castShadow = false;
     step.receiveShadow = true;
     slideGroup.add(step);
   }
@@ -2723,7 +2723,7 @@ export function setupPark(ctx, parentGroup) {
     const cr = new THREE.Mesh(chuteSideRailGeo, slideChuteMat);
     cr.position.set(rx, 0.855, -1.00);
     cr.rotation.x = -0.695;
-    cr.castShadow = true;
+    cr.castShadow = false;
     slideGroup.add(cr);
   });
 
@@ -2731,7 +2731,7 @@ export function setupPark(ctx, parentGroup) {
   [-0.26, 0.26].forEach((px) => {
     const sp = new THREE.Mesh(chuteSupportPostGeo, slideFrameMat);
     sp.position.set(px, 0.39, -1.00);
-    sp.castShadow = true;
+    sp.castShadow = false;
     slideGroup.add(sp);
   });
 
@@ -2943,7 +2943,7 @@ export function setupPark(ctx, parentGroup) {
 
     const post = new THREE.Mesh(lanternPoleGeo, lanternPoleMat);
     post.position.set(lp.x, 1.14, lp.z);
-    post.castShadow = true;
+    post.castShadow = false;
     parkGroup.add(post);
 
     const collar = new THREE.Mesh(lanternCollarGeo, goldAccentMat);

@@ -919,7 +919,7 @@ export function setupCharacters(ctx) {
       heldBlock.position.copy(armGripPos);
       const quat = new THREE.Quaternion().setFromRotationMatrix(rightInfo.handBasisMatrix);
       heldBlock.quaternion.copy(quat);
-      heldBlock.castShadow = true;
+      heldBlock.castShadow = false;
       rightArmPivot.add(heldBlock);
     }
     if (spec.holdingCookie) {

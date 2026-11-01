@@ -86,6 +86,7 @@ export function setupPostprocessing(ctx) {
   };
   const colorGradePass = new ShaderPass(colorGradeShader);
   composer.addPass(colorGradePass);
+  ctx.colorGradePass = colorGradePass;
 
   // 4. Output Pass (proper tone mapping & color space encoding)
   const outputPass = new OutputPass();

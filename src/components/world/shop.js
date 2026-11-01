@@ -46,10 +46,10 @@ const ENABLE_SHOP_SPOTS = true;
 const SEASONAL_DIYAS = true;
 
 export function setupShop(ctx) {
-  const { scene } = ctx;
+  const { scene, LOW } = ctx;
   const kit = createKit(ctx);
   const { mat, metal, glass, basic, emissive, geo, own } = kit;
-  TX.setTextureAnisotropy(Math.min(8, ctx.renderer?.capabilities?.getMaxAnisotropy?.() ?? 4));
+  TX.setTextureAnisotropy(Math.min(4, ctx.renderer?.capabilities?.getMaxAnisotropy?.() ?? 4));
   const rng = makeRng(20261031);
 
   const shopGroup = new THREE.Group();
@@ -84,8 +84,8 @@ export function setupShop(ctx) {
 
   // ------------------------------------------------------------------ textures
   const T = {
-    orange: own(TX.makeOrangeWallTexture()),
-    blue: own(TX.makeBlueWallTexture()),
+    orange: own(TX.makeOrangeWallTexture(LOW)),
+    blue: own(TX.makeBlueWallTexture(LOW)),
     tile: own(TX.makeTileFloorTexture()),
     woodFloor: own(TX.makeWoodFloorTexture()),
     meshCeil: own(TX.makeMeshCeilingTexture()),

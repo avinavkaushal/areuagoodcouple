@@ -217,12 +217,15 @@ function warli(g, x, y, s, pose) {
 
 // ---------------------------------------------------------------- walls
 
-export function makeOrangeWallTexture() {
-  const [c, g] = cv(1024, 1024);
+export function makeOrangeWallTexture(isLow = false) {
+  const size = isLow ? 512 : 1024;
+  const [c, g] = cv(size, size);
+  if (isLow) g.scale(0.5, 0.5);
   const rng = makeRng(11);
   g.fillStyle = '#ea8f2e';
   g.fillRect(0, 0, 1024, 1024);
-  for (let i = 0; i < 1800; i++) {
+  const count = isLow ? 900 : 1800;
+  for (let i = 0; i < count; i++) {
     g.fillStyle = rng() < 0.5 ? 'rgba(255,205,130,0.05)' : 'rgba(150,70,0,0.05)';
     g.fillRect(rng() * 1024, rng() * 1024, 3 + rng() * 14, 3 + rng() * 14);
   }
@@ -274,8 +277,10 @@ export function makeOrangeWallTexture() {
   return toTex(c, { repeat: true });
 }
 
-export function makeBlueWallTexture() {
-  const [c, g] = cv(1024, 1024);
+export function makeBlueWallTexture(isLow = false) {
+  const size = isLow ? 512 : 1024;
+  const [c, g] = cv(size, size);
+  if (isLow) g.scale(0.5, 0.5);
   g.fillStyle = '#1c78c0';
   g.fillRect(0, 0, 1024, 1024);
   for (let i = 0; i < 8; i++) {

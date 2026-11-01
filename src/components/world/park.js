@@ -131,7 +131,7 @@ function makeBbmpPaverTexture() {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(1, 1); // tiled by per-mesh UV scaling (1.8m x 2.4m per tile)
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -230,7 +230,7 @@ function makeParkLawnTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -466,7 +466,7 @@ function makeBilingualArchSignTexture() {
   c.fillText('MATHIKERE WARD • TIMINGS: 5:00 AM – 10:00 AM & 4:00 PM – 8:30 PM', 512, 200);
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

@@ -81,8 +81,19 @@ export function setupQuality(ctx) {
       pixelBudget = currentLevel === 3 ? 2.4e6 : (currentLevel === 2 ? 1.6e6 : 1.0e6);
     }
     const devicePr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const computedDpr = Math.max(1.0, Math.min(devicePr, Math.sqrt(pixelBudget / Math.max(1, w * h))));
+    // On Retina (devicePr > 1.0), default cap 1.5, eco 1.0
+    let dprCap;
+    if (ctx.isEcoMode) {
+      dprCap = 1.0;
+    } else if (devicePr > 1.0) {
+      dprCap = currentLevel >= 2 ? 1.5 : 1.0;
+    } else {
+      dprCap = 1.0;
+    }
+
+    const computedDpr = Math.max(1.0, Math.min(devicePr, dprCap, Math.sqrt(pixelBudget / Math.max(1, w * h))));
     renderer.setPixelRatio(computedDpr);
+    console.log(`[renderer.getPixelRatio()] Level ${currentLevel}${ctx.isEcoMode ? ' (Eco)' : ''}: ${renderer.getPixelRatio().toFixed(3)} (devicePr: ${devicePr}, cap: ${dprCap})`);
 
     const totalPixels = Math.round(w * h * computedDpr * computedDpr);
     ctx.currentPixels = totalPixels;
@@ -114,6 +125,11 @@ export function setupQuality(ctx) {
       }
       // In Eco mode, bloom is turned off
       ctx.bloomPass.enabled = !ctx.isEcoMode;
+    }
+
+    // Drop any full-resolution extra pass below the top quality level
+    if (ctx.colorGradePass) {
+      ctx.colorGradePass.enabled = (!ctx.isEcoMode && currentLevel >= 3);
     }
 
     // 4. Point light shadows: keep off at all levels unless q3, active profile, and not in Eco mode

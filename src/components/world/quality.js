@@ -1,11 +1,7 @@
 export function setupQuality(ctx) {
   const { renderer, scene } = ctx;
 
-  // Determine starting quality level
-  // Level 3: Desktop High tier (DPR min(dpr, 2), full-res bloom, 2 shadow point lights, 2048 sun shadow)
-  // Level 2: DPR 1.5, half-res bloom, 1 shadow point light, 2048 sun shadow
-  // Level 1: DPR 1.25, half-res bloom, 0 shadow point lights, 1024 sun shadow
-  // Level 0: DPR 1.0, no composer (plain render), 0 shadow point lights, 1024 sun shadow
+  // Determine starting quality level & Auto mode state
   let forcedLevel = null;
   if (typeof window !== 'undefined' && window.location && window.location.search) {
     const match = window.location.search.match(/[?&]q=([0-3])/);
@@ -14,9 +10,45 @@ export function setupQuality(ctx) {
     }
   }
 
-  const startLevel = forcedLevel !== null ? forcedLevel : 3;
-  let currentLevel = startLevel;
+  // Auto mode (default ON, persisted, manual choice overrides it)
+  let isAuto = true;
+  let savedLevel = null;
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const savedAutoStr = localStorage.getItem('tb_quality_auto');
+      if (savedAutoStr !== null) {
+        isAuto = savedAutoStr === 'true';
+      }
+      const savedLevelStr = localStorage.getItem('tb_quality_level');
+      if (savedLevelStr !== null) {
+        const parsed = parseInt(savedLevelStr, 10);
+        if (!isNaN(parsed) && parsed >= 0 && parsed <= 3) {
+          savedLevel = parsed;
+        }
+      }
+    } catch {}
+  }
+
+  // URL overrides: ?q= disables Auto mode, ?auto=0 or ?auto=false disables Auto mode
   const isForced = forcedLevel !== null;
+  if (isForced) {
+    isAuto = false;
+  }
+  if (typeof window !== 'undefined' && window.location?.search) {
+    if (window.location.search.includes('auto=0') || window.location.search.includes('auto=false')) {
+      isAuto = false;
+    }
+  }
+
+  let startLevel = 3;
+  if (forcedLevel !== null) {
+    startLevel = forcedLevel;
+  } else if (!isAuto && savedLevel !== null) {
+    startLevel = savedLevel;
+  }
+
+  let currentLevel = startLevel;
+  const maxAllowedLevel = 3;
 
   // Eco mode initialization (memory only, URL ?eco overrides)
   const isEcoUrl = typeof window !== 'undefined' && window.location && window.location.search && window.location.search.includes('eco');
@@ -81,12 +113,12 @@ export function setupQuality(ctx) {
       pixelBudget = currentLevel === 3 ? 2.4e6 : (currentLevel === 2 ? 1.6e6 : 1.0e6);
     }
     const devicePr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    // On Retina (devicePr > 1.0), default cap 1.5, eco 1.0
+    // On Retina (devicePr > 1.0), default cap 1.5 at Q3, 1.25 at Q2, 1.0 at Q1/Q0/Eco
     let dprCap;
     if (ctx.isEcoMode) {
       dprCap = 1.0;
     } else if (devicePr > 1.0) {
-      dprCap = currentLevel >= 2 ? 1.5 : 1.0;
+      dprCap = currentLevel >= 3 ? 1.5 : (currentLevel === 2 ? 1.25 : 1.0);
     } else {
       dprCap = 1.0;
     }
@@ -113,15 +145,16 @@ export function setupQuality(ctx) {
       }
     }
 
-    // 3. Bloom Pass resolution: half resolution at all quality levels for thermal efficiency
+    // 3. Bloom Pass resolution: half resolution at Level 2/3, quarter resolution at Level 1
     if (ctx.bloomPass) {
-      const halfW = Math.max(1, Math.round(w / 2));
-      const halfH = Math.max(1, Math.round(h / 2));
+      const bloomScale = currentLevel >= 2 ? 0.5 : 0.25;
+      const bloomW = Math.max(1, Math.round(w * bloomScale));
+      const bloomH = Math.max(1, Math.round(h * bloomScale));
       if (ctx.bloomPass.resolution) {
-        ctx.bloomPass.resolution.set(halfW, halfH);
+        ctx.bloomPass.resolution.set(bloomW, bloomH);
       }
       if (typeof ctx.bloomPass.setSize === 'function') {
-        ctx.bloomPass.setSize(halfW, halfH);
+        ctx.bloomPass.setSize(bloomW, bloomH);
       }
       // In Eco mode, bloom is turned off
       ctx.bloomPass.enabled = !ctx.isEcoMode;
@@ -180,94 +213,207 @@ export function setupQuality(ctx) {
   applyLevel(startLevel);
   ctx.setQualityLevel = applyLevel;
 
-  // Adaptive framerate monitoring
-  // - Measure average frame time over 2 s windows.
-  // - If average fps < 50 for two windows in a row, step down one level.
-  // - If fps > 58 for 8 s, step up one level at most once every 10 s, never above start level.
-  // - No more than 3 changes per minute.
-  // - Skip measuring when tab is hidden and for 1 s after any change.
-  let windowFrames = 0;
-  let windowElapsed = 0;
-  let consecutiveLowWindows = 0;
-  let continuousHighTime = 0;
-  let lastChangeTime = -99999;
+  // =========================================================================
+  // THERMAL GOVERNOR
+  // Auto mode (default ON, persisted, manual choice overrides it)
+  // a) Compute Pressure API: drop 1 level on 'serious', 2 on 'critical'
+  // b) Frame-time fallback: drop 1 level if rolling CPU > 70% budget or fps < 90% target for 10s
+  //    Order: pixel ratio -> shadow Hz -> bloom resolution -> optional effects
+  //    Step back up after 60s stable headroom (hysteresis)
+  // c) Status reported to ?perf=1 overlay
+  // =========================================================================
+  let governorReason = isAuto ? 'Normal' : 'Manual override';
+  let currentPressureState = 'nominal';
+  let hasPressureObserver = false;
+  let pressureObserver = null;
+
+  let overBudgetTimer = 0;
+  let stableHeadroomTimer = 0;
+  let rollingCpuMs = 3.0;
+  let rollingFps = 60.0;
   let cooldownUntil = 0;
-  const changeTimestamps = [];
+
+  function updateGovernorState() {
+    ctx.thermalGovernorState = {
+      level: currentLevel,
+      mode: isAuto ? 'Auto' : 'Manual',
+      isAuto,
+      reason: governorReason,
+      pressure: currentPressureState,
+      hasPressureObserver,
+      overBudgetSec: Math.round(overBudgetTimer),
+      headroomSec: Math.round(stableHeadroomTimer)
+    };
+  }
+
+  function handlePressureChange(state) {
+    currentPressureState = state;
+    if (!isAuto || isForced) {
+      updateGovernorState();
+      return;
+    }
+
+    if (state === 'critical') {
+      const targetLevel = Math.max(0, maxAllowedLevel - 2);
+      if (currentLevel > targetLevel) {
+        governorReason = 'Throttled: Compute Pressure (critical)';
+        applyLevel(targetLevel);
+      }
+    } else if (state === 'serious') {
+      const targetLevel = Math.max(0, maxAllowedLevel - 1);
+      if (currentLevel > targetLevel) {
+        governorReason = 'Throttled: Compute Pressure (serious)';
+        applyLevel(targetLevel);
+      }
+    } else if (state === 'nominal' || state === 'fair') {
+      if (governorReason.includes('Compute Pressure')) {
+        governorReason = 'Recovering (Pressure normal)';
+      }
+    }
+    updateGovernorState();
+  }
+
+  // Feature detect Compute Pressure API
+  if (typeof window !== 'undefined' && 'PressureObserver' in window) {
+    try {
+      pressureObserver = new window.PressureObserver((records) => {
+        const last = records[records.length - 1];
+        if (last && last.state) {
+          handlePressureChange(last.state);
+        }
+      });
+      pressureObserver.observe('cpu');
+      hasPressureObserver = true;
+    } catch {
+      hasPressureObserver = false;
+      pressureObserver = null;
+    }
+  }
+
+  ctx.addDisposer?.(() => {
+    if (pressureObserver) {
+      try { pressureObserver.disconnect(); } catch {}
+      pressureObserver = null;
+    }
+  });
+
+  // Frame-time monitoring & hysteresis updater (10s throttle, 60s recovery)
+  let monitorClock = 0;
 
   ctx.addUpdater((dt) => {
-    // If forced via URL ?q=, skip auto-adaptation
-    if (isForced) return;
-
-    // Skip measuring if document is hidden
+    // Skip measuring if document is hidden or canvas covered by overlay
     if (typeof document !== 'undefined' && document.hidden) {
-      windowFrames = 0;
-      windowElapsed = 0;
-      continuousHighTime = 0;
+      overBudgetTimer = 0;
+      stableHeadroomTimer = 0;
       return;
     }
 
     const now = performance.now();
-
-    // Skip measuring for 1 s after any change
     if (now < cooldownUntil) {
-      windowFrames = 0;
-      windowElapsed = 0;
+      overBudgetTimer = 0;
       return;
     }
 
-    windowFrames++;
-    windowElapsed += dt;
+    // Rolling averages for smooth signals
+    const frameCpu = ctx.pacing?.getFrameCpuMs?.() ?? 0;
+    const liveFps = ctx.pacing?.getFps?.() ?? 60;
+    rollingCpuMs = rollingCpuMs * 0.92 + frameCpu * 0.08;
+    rollingFps = rollingFps * 0.92 + liveFps * 0.08;
 
-    if (windowElapsed >= 2.0) {
-      const avgFps = windowFrames / windowElapsed;
-      windowFrames = 0;
-      windowElapsed = 0;
+    monitorClock += dt;
+    if (monitorClock < 0.25) return; // run governor evaluation at 4 Hz
+    const elapsed = monitorClock;
+    monitorClock = 0;
 
-      // Rate limit check: no more than 3 changes per minute
-      const recentChanges = changeTimestamps.filter((t) => now - t < 60000);
-      const canChangeRateLimit = recentChanges.length < 3;
+    if (!isAuto || isForced) {
+      updateGovernorState();
+      return;
+    }
 
-      if (avgFps < 48) {
-        consecutiveLowWindows++;
-        continuousHighTime = 0;
+    const targetFps = ctx.pacing?.getTargetFps?.() || 60;
+    if (targetFps === 0) return; // paused
 
-        if (consecutiveLowWindows >= 2 && currentLevel > 0 && canChangeRateLimit) {
-          const newLevel = currentLevel - 1;
-          console.log(`[Quality Level Change] Quality level stepped down to ${newLevel} (fps: ${avgFps.toFixed(1)})`);
+    const budgetMs = 1000 / targetFps;
+    const thresholdCpu = 0.70 * budgetMs;
+    const thresholdFps = 0.90 * targetFps;
+
+    const isOverBudget = (rollingCpuMs > thresholdCpu || rollingFps < thresholdFps);
+    const isPressureThrottled = currentPressureState === 'serious' || currentPressureState === 'critical';
+
+    if (isOverBudget || isPressureThrottled) {
+      overBudgetTimer += elapsed;
+      stableHeadroomTimer = 0;
+
+      if (overBudgetTimer >= 10.0 && currentLevel > 0) {
+        const newLevel = currentLevel - 1;
+        governorReason = rollingCpuMs > thresholdCpu
+          ? `Throttled: Frame CPU ${rollingCpuMs.toFixed(1)}ms > 70% budget (${thresholdCpu.toFixed(1)}ms)`
+          : `Throttled: FPS ${Math.round(rollingFps)} < 90% target (${Math.round(thresholdFps)})`;
+        console.log(`[Thermal Governor] Stepping down to Level ${newLevel}: ${governorReason}`);
+        applyLevel(newLevel);
+        cooldownUntil = now + 1000;
+        overBudgetTimer = 0;
+      }
+    } else {
+      overBudgetTimer = Math.max(0, overBudgetTimer - elapsed * 0.5);
+
+      // Stable headroom: frame CPU <= 50% budget & fps >= 98% target, and no pressure alerts
+      const isStableHeadroom = (rollingCpuMs <= 0.50 * budgetMs && rollingFps >= 0.98 * targetFps);
+      if (isStableHeadroom) {
+        stableHeadroomTimer += elapsed;
+
+        if (stableHeadroomTimer >= 60.0 && currentLevel < maxAllowedLevel) {
+          const newLevel = currentLevel + 1;
+          governorReason = `Recovered: Stable headroom for 60s (${rollingCpuMs.toFixed(1)}ms / ${budgetMs.toFixed(1)}ms)`;
+          console.log(`[Thermal Governor] Stepping up to Level ${newLevel}: ${governorReason}`);
           applyLevel(newLevel);
-          lastChangeTime = now;
           cooldownUntil = now + 1000;
-          changeTimestamps.push(now);
-          consecutiveLowWindows = 0;
-          continuousHighTime = 0;
+          stableHeadroomTimer = 0;
+        } else if (currentLevel === maxAllowedLevel) {
+          governorReason = `Normal (Headroom: ${(budgetMs - rollingCpuMs).toFixed(1)}ms)`;
         }
       } else {
-        consecutiveLowWindows = 0;
-
-        if (avgFps >= 56) {
-          continuousHighTime += 2.0;
-
-          if (
-            continuousHighTime >= 6.0 &&
-            currentLevel < startLevel &&
-            now - lastChangeTime >= 10000 &&
-            canChangeRateLimit
-          ) {
-            const newLevel = currentLevel + 1;
-            console.log(`[Quality Level Change] Quality level stepped up to ${newLevel} (fps: ${avgFps.toFixed(1)})`);
-            applyLevel(newLevel);
-            lastChangeTime = now;
-            cooldownUntil = now + 1000;
-            changeTimestamps.push(now);
-            continuousHighTime = 0;
-            consecutiveLowWindows = 0;
-          }
-        } else if (avgFps < 52) {
-          continuousHighTime = 0;
-        }
+        stableHeadroomTimer = Math.max(0, stableHeadroomTimer - elapsed * 0.25);
       }
     }
-  });
 
-  return { applyLevel, getCurrentLevel: () => currentLevel };
+    updateGovernorState();
+  }, 'thermalGovernor');
+
+  // Manual & Auto Controls API
+  ctx.setAutoQuality = (enable) => {
+    isAuto = Boolean(enable);
+    ctx.isAutoQuality = isAuto;
+    if (typeof localStorage !== 'undefined') {
+      try { localStorage.setItem('tb_quality_auto', String(isAuto)); } catch {}
+    }
+    governorReason = isAuto ? 'Normal' : 'Manual override';
+    updateGovernorState();
+  };
+
+  ctx.setManualQualityLevel = (level) => {
+    isAuto = false;
+    ctx.isAutoQuality = false;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem('tb_quality_auto', 'false');
+        localStorage.setItem('tb_quality_level', String(level));
+      } catch {}
+    }
+    governorReason = 'Manual override';
+    applyLevel(level);
+    updateGovernorState();
+  };
+
+  ctx.__simulatePressure = handlePressureChange;
+  ctx.isAutoQuality = isAuto;
+  updateGovernorState();
+
+  return {
+    applyLevel,
+    getCurrentLevel: () => currentLevel,
+    setAutoQuality: ctx.setAutoQuality,
+    setManualQualityLevel: ctx.setManualQualityLevel,
+    isAuto: () => isAuto
+  };
 }

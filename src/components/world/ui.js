@@ -1482,7 +1482,7 @@ export function setupUI(ctx) {
           .join(', ') || 'none';
 
         const thermalInfo = ctx.thermalGovernorState
-          ? `<div style="color:#38bdf8;margin-top:4px"><b>Thermal Governor:</b> [Level ${ctx.thermalGovernorState.level}] ${ctx.thermalGovernorState.reason || 'Normal'}</div>`
+          ? `<div style="color:#38bdf8;margin-top:4px"><b>Thermal Governor:</b> [${ctx.thermalGovernorState.mode || 'Auto'} Level ${ctx.thermalGovernorState.level}] ${ctx.thermalGovernorState.reason || 'Normal'}</div>`
           : '';
 
         debugOverlay.innerHTML = `

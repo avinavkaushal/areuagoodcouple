@@ -544,6 +544,7 @@ export function setupSky(ctx) {
   }
 
   function setTimeOfDay(hour) {
+    ctx.requestShadowUpdate?.();
     // Hour in [0..24]
     // Map hour to sun elevation: 12h = 65deg, 18.2h = 2.8deg, 19.5h = -6deg, 0h = -65deg
     let elevation;

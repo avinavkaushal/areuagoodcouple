@@ -255,6 +255,14 @@ export async function startScene(root, options = {}) {
     // Freeze matrixAutoUpdate on static objects after all setup finishes
     optimizeStaticSceneGraph(ctx);
 
+    if (ctx.renderer?.shadowMap) {
+      ctx.renderer.shadowMap.autoUpdate = false;
+    }
+    if (ctx.sunLight?.shadow) {
+      ctx.sunLight.shadow.autoUpdate = false;
+    }
+    ctx.requestShadowUpdate?.();
+
     if (typeof window !== 'undefined') {
       window.__sceneCtx = ctx;
       if (window.location && window.location.search.includes('audit')) {
@@ -282,11 +290,14 @@ export async function startScene(root, options = {}) {
           origShadowMapRender(shadowsArray, scene, camera);
           return;
         }
-        shadowRefreshCount++;
         const before = ctx.renderer.info.render.calls;
         origShadowMapRender(shadowsArray, scene, camera);
-        lastShadowCalls = ctx.renderer.info.render.calls - before;
-        ctx.lastShadowCalls = lastShadowCalls;
+        const shadowCalls = ctx.renderer.info.render.calls - before;
+        if (shadowCalls > 0) {
+          shadowRefreshCount++;
+          lastShadowCalls = shadowCalls;
+          ctx.lastShadowCalls = lastShadowCalls;
+        }
       };
     }
 
@@ -296,6 +307,7 @@ export async function startScene(root, options = {}) {
     }
 
     let shadowUpdateAccumulator = 0;
+    let initialFrameCount = 0;
 
     function animate() {
       if (disposed) return;
@@ -303,6 +315,12 @@ export async function startScene(root, options = {}) {
       timer.update();
       const dtReal = Math.min(timer.getDelta(), 0.05);
       const t = timer.getElapsed();
+
+      // Ensure crisp shadows on first 60 frames while everything settles
+      if (initialFrameCount < 60) {
+        initialFrameCount++;
+        ctx.requestShadowUpdate?.();
+      }
 
       // Track shadow-map refreshes per second
       if (isDebug) {
@@ -331,10 +349,7 @@ export async function startScene(root, options = {}) {
       const shadowIntervalMs = 1000 / targetShadowHz;
       if (shadowUpdateAccumulator >= shadowIntervalMs) {
         shadowUpdateAccumulator = 0;
-        ctx.renderer.shadowMap.needsUpdate = true;
-        if (ctx.sunLight?.shadow) {
-          ctx.sunLight.shadow.needsUpdate = true;
-        }
+        ctx.requestShadowUpdate?.();
       }
 
       // Draw calls & triangles tracking: only in debug mode
@@ -564,6 +579,7 @@ export async function startScene(root, options = {}) {
       ctx.camera.aspect = w / h;
       ctx.camera.updateProjectionMatrix();
       ctx.renderer.setSize(w, h);
+      ctx.requestShadowUpdate?.();
       if (ctx.setQualityLevel) {
         ctx.setQualityLevel(ctx.qualityLevel);
       } else if (ctx.composer) {

@@ -139,6 +139,10 @@ export function createContext(root) {
       const entry = { type: 'circle', x, z, r, ...extra };
       colliders.push(entry);
       return entry;
+    },
+    requestShadowUpdate() {
+      if (renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
+      if (ctx.sunLight?.shadow) ctx.sunLight.shadow.needsUpdate = true;
     }
   };
 

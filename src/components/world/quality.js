@@ -79,6 +79,7 @@ export function setupQuality(ctx) {
   function applyLevel(level) {
     currentLevel = Math.max(0, Math.min(3, level));
     ctx.qualityLevel = currentLevel;
+    ctx.requestShadowUpdate?.();
 
     if (ctx.qualityListeners) {
       ctx.qualityListeners.forEach((fn) => {

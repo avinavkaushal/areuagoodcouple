@@ -21,6 +21,8 @@ export function setupLights(ctx) {
   sunLight.shadow.bias = -0.0005;
   sunLight.shadow.normalBias = 0.02;
   sunLight.shadow.radius = 2.5;
+  sunLight.shadow.autoUpdate = false;
+  sunLight.shadow.needsUpdate = true;
   sunLight.shadow.camera.updateProjectionMatrix();
   scene.add(sunLight);
   scene.add(sunLight.target);

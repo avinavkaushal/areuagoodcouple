@@ -1529,7 +1529,7 @@ export function setupCharacters(ctx) {
       barista.headGroup.rotation.x = Math.sin(t * 0.8) * 0.03;
       animateEyes(barista, t, dt, 0);
     }
-  });
+  }, 'characters');
 
   ctx.characters = { girl, boy, barista };
 

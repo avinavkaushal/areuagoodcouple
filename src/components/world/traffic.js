@@ -1653,7 +1653,7 @@ export function setupTraffic(ctx) {
   let trafficSimAccumulator = 0;
   const ZEBRA_X = 15.0;
 
-  ctx.addUpdater((dt, t) => {
+  ctx.addUpdater(function trafficUpdater(dt, t) {
     if (ctx.pacing) {
       if (ctx.pacing.getProfile() === 'hidden') return;
       trafficSimAccumulator += dt;

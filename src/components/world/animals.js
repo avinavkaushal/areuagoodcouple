@@ -2167,7 +2167,7 @@ export function setupAnimals(ctx) {
     for (let i = 0; i < pigeons.length; i++) {
       if (pigeons[i].group.visible) updatePigeon(pigeons[i], dt, t);
     }
-  });
+  }, 'animals');
 
   // =========================================================================
   // interactions (called by interact.js / HUD buttons) and sound hook

@@ -425,7 +425,7 @@ export function setupPedestrians(ctx) {
   let pedSimAccumulator = 0;
   ctx.isPedestrianOnCrossing = false;
 
-  ctx.addUpdater((dt, t) => {
+  ctx.addUpdater(function pedestriansUpdater(dt, t) {
     if (ctx.pacing) {
       if (ctx.pacing.getProfile() === 'hidden') return;
       pedSimAccumulator += dt;

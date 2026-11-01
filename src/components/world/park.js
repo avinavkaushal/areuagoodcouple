@@ -3098,6 +3098,9 @@ export function setupPark(ctx, parentGroup) {
   // ZERO-ALLOCATION KINEMATIC ANIMATION LOOP
   // ==========================================
   let lastUpdateFrameTime = -1;
+  let lastLightFactor = -1;
+  let lastFarParticlesTime = -1;
+  const parkCenter = new THREE.Vector3(30.0, 1.5, 36.0);
 
   function updatePark(time) {
     const t = typeof time === 'number' ? time : performance.now() * 0.001;
@@ -3132,14 +3135,27 @@ export function setupPark(ctx, parentGroup) {
     const isNightMode = emissiveInt > 1.2;
     const lightFactor = Math.max(0.0, Math.min(1.0, emissiveInt / 2.0));
 
-    haloSpriteMat.opacity = 0.85 * lightFactor;
-    parkLightPoolMat.opacity = 0.16 * lightFactor;
-    parkLightPoolsMesh.visible = lightFactor > 0.01;
+    if (Math.abs(lightFactor - lastLightFactor) > 0.005) {
+      lastLightFactor = lightFactor;
+      haloSpriteMat.opacity = 0.85 * lightFactor;
+      parkLightPoolMat.opacity = 0.16 * lightFactor;
+      parkLightPoolsMesh.visible = lightFactor > 0.01;
 
-    for (let i = 0; i < parkPointLights.length; i++) {
-      const pl = parkPointLights[i];
-      pl.intensity = pl.userData.baseIntensity * lightFactor;
-      pl.visible = lightFactor > 0.01;
+      for (let i = 0; i < parkPointLights.length; i++) {
+        const pl = parkPointLights[i];
+        pl.intensity = pl.userData.baseIntensity * lightFactor;
+        pl.visible = lightFactor > 0.01;
+      }
+    }
+
+    // Throttle particles/butterflies when camera is far from park (> 45m, e.g. inside cafe)
+    const cam = ctx.camera;
+    const distToPark = cam ? cam.position.distanceTo(parkCenter) : 0;
+    if (distToPark > 45.0) {
+      if (t - lastFarParticlesTime < 0.1) { // 10 Hz when far
+        return;
+      }
+      lastFarParticlesTime = t;
     }
 
     // 5. Fluttering Butterflies (Lissajous Figure-8 Orbits, Settle at Night)
@@ -3306,20 +3322,13 @@ export function setupPark(ctx, parentGroup) {
   // Distance culling for small static park props beyond 35m
   let parkCullClock = 0;
   const _parkCamPos = new THREE.Vector3();
-  const _parkObjPos = new THREE.Vector3();
-  const _parkSize = new THREE.Vector3();
+  let cullableParkProps = null;
 
-  ctx.addUpdater?.((dt) => {
-    parkCullClock += dt;
-    if (parkCullClock < 0.25) return;
-    parkCullClock = 0;
-    if (!ctx.camera) return;
-
-    _parkCamPos.copy(ctx.camera.position);
-
+  function initCullableParkProps() {
+    const list = [];
+    const _parkSize = new THREE.Vector3();
     parkGroup.traverse((child) => {
-      if (!child.isMesh) return;
-      if (child.isInstancedMesh) return;
+      if (!child.isMesh || child.isInstancedMesh) return;
       if (child.userData.neverCull || child.userData.excludeFromMerge) return;
       if (child.name && child.name.startsWith('merged_')) return;
       if (child.name === 'parkLawn' || child.name === 'parkPath') return;
@@ -3337,16 +3346,35 @@ export function setupPark(ctx, parentGroup) {
       );
 
       if (maxDim > 0.01 && maxDim < 0.8) {
-        child.getWorldPosition(_parkObjPos);
-        const dist = _parkCamPos.distanceTo(_parkObjPos);
-        if (dist > 35) {
-          child.visible = false;
-        } else if (dist < 30) {
-          child.visible = true;
-        }
+        const worldPos = new THREE.Vector3();
+        child.getWorldPosition(worldPos);
+        list.push({ mesh: child, pos: worldPos });
       }
     });
-  });
+    return list;
+  }
+
+  ctx.addUpdater?.((dt) => {
+    parkCullClock += dt;
+    if (parkCullClock < 0.25) return;
+    parkCullClock = 0;
+    if (!ctx.camera) return;
+
+    if (!cullableParkProps) {
+      cullableParkProps = initCullableParkProps();
+    }
+
+    _parkCamPos.copy(ctx.camera.position);
+    for (let i = 0; i < cullableParkProps.length; i++) {
+      const item = cullableParkProps[i];
+      const dist = _parkCamPos.distanceTo(item.pos);
+      if (dist > 35) {
+        item.mesh.visible = false;
+      } else if (dist < 30) {
+        item.mesh.visible = true;
+      }
+    }
+  }, 'parkDistanceCulling');
 
   // Mark parkGroup and its interactive/animated children so static merge & distance culler leave them intact
   parkGroup.userData.excludeFromMerge = true;
@@ -3355,7 +3383,7 @@ export function setupPark(ctx, parentGroup) {
   // Wire animation hooks (userData + ctx hooks + automatic onBeforeRender fallback)
   parkGroup.userData.update = updatePark;
   if (typeof ctx.addUpdater === 'function') {
-    ctx.addUpdater((dt, t) => updatePark(t, dt));
+    ctx.addUpdater((dt, t) => updatePark(t, dt), 'parkAnimations');
   } else if (Array.isArray(ctx.updaters)) {
     ctx.updaters.push(updatePark);
   } else if (typeof ctx.onUpdate === 'function') {

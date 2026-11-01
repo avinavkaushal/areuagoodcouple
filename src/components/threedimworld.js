@@ -25,6 +25,94 @@ import { setupVinyl } from './world/vinyl.js';
 import { setupInteract } from './world/interact.js';
 import { setupCutscene } from './world/cutscene.js';
 
+function optimizeStaticSceneGraph(ctx) {
+  if (!ctx || !ctx.scene || typeof ctx.scene.traverse !== 'function') return;
+
+  const dynamicRoots = new Set();
+
+  function markDynamic(root) {
+    if (!root) return;
+    dynamicRoots.add(root);
+    if (typeof root.traverse === 'function') {
+      root.traverse((child) => dynamicRoots.add(child));
+    }
+  }
+
+  // 1. Explicit dynamic roots
+  if (ctx.characters?.group) markDynamic(ctx.characters.group);
+  if (ctx.characters?.boy?.group) markDynamic(ctx.characters.boy.group);
+  if (ctx.characters?.girl?.group) markDynamic(ctx.characters.girl.group);
+  if (ctx.characters?.barista?.group) markDynamic(ctx.characters.barista.group);
+  if (ctx.animals?.group) markDynamic(ctx.animals.group);
+  if (ctx.traffic?.group) markDynamic(ctx.traffic.group);
+  if (ctx.pedestrians?.group) markDynamic(ctx.pedestrians.group);
+  if (ctx.sky?.group) markDynamic(ctx.sky.group);
+  if (ctx.jengaGroup) markDynamic(ctx.jengaGroup);
+  if (ctx.vinyl?.group) markDynamic(ctx.vinyl.group);
+  if (ctx.shop?.topFlapPivot) markDynamic(ctx.shop.topFlapPivot);
+  if (ctx.shop?.sideFlapPivot) markDynamic(ctx.shop.sideFlapPivot);
+  if (ctx.camera) markDynamic(ctx.camera);
+  if (ctx.player) markDynamic(ctx.player);
+
+  // 2. Scan scene for animated objects / keywords / userData.dynamic
+  ctx.scene.traverse((obj) => {
+    if (obj.userData?.dynamic || obj.userData?.isDynamic || obj.userData?.animated) {
+      markDynamic(obj);
+      return;
+    }
+    const name = (obj.name || '').toLowerCase();
+    if (
+      name.includes('flap') ||
+      name.includes('pivot') ||
+      name.includes('jenga') ||
+      name.includes('vinyl') ||
+      name.includes('pedestrian') ||
+      name.includes('traffic') ||
+      name.includes('vehicle') ||
+      name.includes('car') ||
+      name.includes('character') ||
+      name.includes('cat') ||
+      name.includes('dog') ||
+      name.includes('pigeon') ||
+      name.includes('swing') ||
+      name.includes('seesaw') ||
+      name.includes('rocker') ||
+      name.includes('pendulum') ||
+      name.includes('wheel') ||
+      name.includes('disc') ||
+      name.includes('butterfly') ||
+      name.includes('petal')
+    ) {
+      markDynamic(obj);
+    }
+  });
+
+  // 3. Call updateMatrixWorld(true) once to guarantee all static matrices are up-to-date
+  if (typeof ctx.scene.updateMatrixWorld === 'function') {
+    ctx.scene.updateMatrixWorld(true);
+  }
+
+  // 4. Freeze matrixAutoUpdate on all static objects
+  let staticCount = 0;
+  let dynamicCount = 0;
+
+  ctx.scene.traverse((obj) => {
+    if (dynamicRoots.has(obj)) {
+      obj.matrixAutoUpdate = true;
+      dynamicCount++;
+    } else {
+      obj.matrixAutoUpdate = false;
+      staticCount++;
+    }
+  });
+
+  if (typeof window !== 'undefined' && (window.location?.search?.includes('debug') || window.location?.search?.includes('perf'))) {
+    console.log(`[StaticSceneGraph] Frozen matrixAutoUpdate on ${staticCount} static objects; preserved ${dynamicCount} dynamic objects.`);
+  }
+
+  return { staticCount, dynamicCount };
+}
+
 export async function startScene(root, options = {}) {
   let ctx = null;
   let disposed = false;
@@ -181,6 +269,9 @@ export async function startScene(root, options = {}) {
     if (disposed) { dispose(); return dispose; }
     setupCutscene(ctx, options);
     if (disposed) { dispose(); return dispose; }
+
+    // Freeze matrixAutoUpdate on static objects after all setup finishes
+    optimizeStaticSceneGraph(ctx);
 
     if (typeof window !== 'undefined') {
       window.__sceneCtx = ctx;

@@ -3016,18 +3016,12 @@ export function setupCity(ctx) {
   // Distance culling at 4 Hz with hysteresis
   let cullClock = 0;
   const _cullCamPos = new THREE.Vector3();
-  const _cullObjPos = new THREE.Vector3();
-  const _cullSize = new THREE.Vector3();
+  let cullableCityProps = null;
 
-  ctx.addUpdater?.((dt) => {
-    cullClock += dt;
-    if (cullClock < 0.25) return;
-    cullClock = 0;
-    if (!ctx.camera) return;
-
-    _cullCamPos.copy(ctx.camera.position);
-
-    const groupsToCheck = [cityGroup, ctx.dressingGroup, ctx.pedestriansGroup];
+  function initCullableCityProps() {
+    const list = [];
+    const _cullSize = new THREE.Vector3();
+    const groupsToCheck = [cityGroup, ctx.dressingGroup];
     groupsToCheck.forEach((grp) => {
       if (!grp) return;
       grp.traverse((child) => {
@@ -3052,17 +3046,36 @@ export function setupCity(ctx) {
         _cullSize.subVectors(bb.max, bb.min);
         const maxDim = Math.max(_cullSize.x * child.scale.x, _cullSize.y * child.scale.y, _cullSize.z * child.scale.z);
         if (maxDim > 0.02 && maxDim < 1.0) {
-          child.getWorldPosition(_cullObjPos);
-          const dist = _cullCamPos.distanceTo(_cullObjPos);
-          if (dist > 90) {
-            child.visible = false;
-          } else if (dist < 82) {
-            child.visible = true;
-          }
+          const worldPos = new THREE.Vector3();
+          child.getWorldPosition(worldPos);
+          list.push({ mesh: child, pos: worldPos });
         }
       });
     });
-  });
+    return list;
+  }
+
+  ctx.addUpdater?.((dt) => {
+    cullClock += dt;
+    if (cullClock < 0.25) return;
+    cullClock = 0;
+    if (!ctx.camera) return;
+
+    if (!cullableCityProps) {
+      cullableCityProps = initCullableCityProps();
+    }
+
+    _cullCamPos.copy(ctx.camera.position);
+    for (let i = 0; i < cullableCityProps.length; i++) {
+      const item = cullableCityProps[i];
+      const dist = _cullCamPos.distanceTo(item.pos);
+      if (dist > 90) {
+        item.mesh.visible = false;
+      } else if (dist < 82) {
+        item.mesh.visible = true;
+      }
+    }
+  }, 'cityDistanceCulling');
 
   // Dynamic Road Reflection Controller
   ctx.addUpdater?.((dt) => {

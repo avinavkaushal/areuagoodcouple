@@ -697,7 +697,7 @@ export function setupShop(ctx) {
   // Opening: counter flap lifts first, then the swing door opens. Closing: door first, then flap.
   const topSpring = createSpring({ k: 15, zeta: 0.88, min: 0, max: Math.PI * 0.55, bounce: 0.15 });
   const sideSpring = createSpring({ k: 14, zeta: 0.86, min: 0, max: Math.PI * 0.52, bounce: 0.12 });
-  ctx.addUpdater?.((dt) => {
+  ctx.addUpdater?.(function shopGateFlap(dt) {
     const d = Math.min(dt, 0.05);
     const open = !!ctx.isGateOpen;
     const targetSide = open && topSpring.value >= Math.PI * 0.35 ? Math.PI * 0.5 : 0;
@@ -706,12 +706,12 @@ export function setupShop(ctx) {
     topSpring.step(targetTop, d);
     topFlapPivot.rotation.x = topSpring.value;
     sideFlapPivot.rotation.y = sideSpring.value;
-  });
+  }, 'shopGateFlap');
 
   // ================================================================== DISTANCE CULLING (4 Hz, hysteresis)
   let lastDistCheck = 0;
   const shopCenter = new THREE.Vector3(0, 1.5, SHOP_Z);
-  ctx.addUpdater?.((dt, t) => {
+  ctx.addUpdater?.(function shopDistanceCulling(dt, t) {
     if (t - lastDistCheck < 0.25) return;
     lastDistCheck = t;
     const dist = ctx.camera.position.distanceTo(shopCenter);
@@ -722,7 +722,7 @@ export function setupShop(ctx) {
       smallProps.visible = true;
       jengaGroup.visible = true;
     }
-  });
+  }, 'shopDistanceCulling');
 
   // ================================================================== ANCHORS (unchanged contract)
   ctx.shopCenter = shopCenter;

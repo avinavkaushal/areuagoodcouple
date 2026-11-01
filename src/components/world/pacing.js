@@ -1,11 +1,25 @@
 import * as THREE from 'three';
 
+function isOverlayCoveringCanvas() {
+  if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return false;
+  // 1. Photo frame overlay
+  if (document.querySelector('.interactive-photo-overlay')) return true;
+  // 2. Secret gateway PIN modal
+  if (document.querySelector('.pin-digit')) return true;
+  // 3. Settings modal or generic modal dialog
+  if (document.querySelector('[role="dialog"]') || document.querySelector('[aria-modal="true"]')) return true;
+  // 4. Centered romantic cutscene counter overlay
+  if (document.querySelector('.ilu-centered-overlay')) return true;
+  return false;
+}
+
 export function setupPacing(ctx) {
   let profile = 'active'; // 'active' | 'idle' | 'hidden'
   let forcedProfile = null;
   let targetFps = 60;
   let frameInterval = 1000 / 60; // ms
   let timeAccumulator = 0;
+  let lastFrameTime = performance.now();
   let realFps = 60;
   let frameCpuMs = 0;
 
@@ -104,10 +118,19 @@ export function setupPacing(ctx) {
   function checkPacing() {
     const now = performance.now();
 
-    // Check if document is hidden
-    if (typeof document !== 'undefined' && document.hidden) {
+    // Check if document is hidden or opaque UI overlay covers canvas
+    const isHidden = typeof document !== 'undefined' && document.hidden;
+    const isOverlayOpen = isOverlayCoveringCanvas();
+
+    if (isHidden || isOverlayOpen) {
       setProfile('hidden');
       return;
+    }
+
+    // Restore from hidden once document is visible and overlay is closed
+    if (profile === 'hidden') {
+      markActive();
+      setProfile('active');
     }
 
     // If walk mode is active or moving, force active
@@ -151,17 +174,19 @@ export function setupPacing(ctx) {
     updateTargetInterval();
 
     if (profile === 'hidden') {
-      timeAccumulator += dtReal * 1000;
-      if (timeAccumulator >= 500) { // 2 Hz check while hidden
-        timeAccumulator = 0;
-        return false;
-      }
+      timeAccumulator = 0;
       return false;
     }
 
-    timeAccumulator += dtReal * 1000;
-    if (timeAccumulator >= frameInterval) {
+    const now = performance.now();
+    const dtMs = Math.min(now - lastFrameTime, 100); // ms wall-clock time
+    lastFrameTime = now;
+
+    timeAccumulator += dtMs;
+    // Strict time-based interval (e.g. 16.67ms for 60fps) with 1.0ms jitter tolerance
+    if (timeAccumulator >= frameInterval - 1.0) {
       timeAccumulator = Math.min(timeAccumulator - frameInterval, frameInterval);
+      if (timeAccumulator < 0) timeAccumulator = 0;
       return true;
     }
     return false;

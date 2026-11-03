@@ -17,9 +17,9 @@ export function setupPacing(ctx) {
   let profile = 'active'; // 'active' | 'idle' | 'hidden'
   let forcedProfile = null;
   let targetFps = 60;
+  let customTargetFps = null;
   let frameInterval = 1000 / 60; // ms
-  let timeAccumulator = 0;
-  let lastFrameTime = performance.now();
+  let lastRenderTime = 0;
   let realFps = 60;
   let frameCpuMs = 0;
 
@@ -34,6 +34,9 @@ export function setupPacing(ctx) {
     if (profile === 'hidden') {
       targetFps = 0;
       frameInterval = 500; // 2 Hz check while hidden
+    } else if (customTargetFps) {
+      targetFps = customTargetFps;
+      frameInterval = 1000 / targetFps;
     } else if (ctx.isEcoMode || profile === 'idle') {
       targetFps = 30;
       frameInterval = 1000 / 30;
@@ -43,15 +46,20 @@ export function setupPacing(ctx) {
     }
   }
 
+  function setTargetFps(fps) {
+    customTargetFps = fps;
+    updateTargetInterval();
+  }
+
   function setProfile(newProfile) {
     if (forcedProfile && newProfile !== forcedProfile) return;
     if (profile !== newProfile) {
       const prevProfile = profile;
       profile = newProfile;
-      updateTargetInterval();
-      if ((prevProfile === 'idle' || newProfile === 'idle') && typeof ctx.setQualityLevel === 'function') {
-        ctx.setQualityLevel(ctx.qualityLevel);
+      if (newProfile === 'active' && !ctx.thermalGovernorState?.inSafeMode) {
+        customTargetFps = null;
       }
+      updateTargetInterval();
     }
   }
 
@@ -63,7 +71,19 @@ export function setupPacing(ctx) {
   }
 
   // Activity listeners
-  const onUserActivity = () => {
+  let lastPointerX = -1;
+  let lastPointerY = -1;
+
+  const onUserActivity = (e) => {
+    if (e && e.type === 'pointermove') {
+      if (lastPointerX >= 0 && lastPointerY >= 0) {
+        const dx = e.clientX - lastPointerX;
+        const dy = e.clientY - lastPointerY;
+        if (Math.hypot(dx, dy) < 4) return; // Ignore micro trackpad jitter
+      }
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+    }
     markActive();
   };
 
@@ -151,7 +171,8 @@ export function setupPacing(ctx) {
       } else {
         const camDelta = lastCamPos.distanceTo(ctx.camera.position);
         const targetDelta = ctx.controls && ctx.controls.target ? lastCamTarget.distanceTo(ctx.controls.target) : 0;
-        if (camDelta > 0.003 || targetDelta > 0.003) {
+        // Ignore damping micro-jitter < 0.012m
+        if (camDelta > 0.012 || targetDelta > 0.012) {
           markActive();
           lastCamPos.copy(ctx.camera.position);
           if (ctx.controls && ctx.controls.target) {
@@ -170,23 +191,24 @@ export function setupPacing(ctx) {
   }
 
   // Check if frame should render based on pacing accumulator
-  function shouldRender(dtReal) {
+  function shouldRender() {
     updateTargetInterval();
 
     if (profile === 'hidden') {
-      timeAccumulator = 0;
       return false;
     }
 
     const now = performance.now();
-    const dtMs = Math.min(now - lastFrameTime, 100); // ms wall-clock time
-    lastFrameTime = now;
+    if (lastRenderTime === 0) {
+      lastRenderTime = now;
+      return true;
+    }
 
-    timeAccumulator += dtMs;
-    // Strict time-based interval (e.g. 16.67ms for 60fps) with 1.0ms jitter tolerance
-    if (timeAccumulator >= frameInterval - 1.0) {
-      timeAccumulator = Math.min(timeAccumulator - frameInterval, frameInterval);
-      if (timeAccumulator < 0) timeAccumulator = 0;
+    const elapsed = now - lastRenderTime;
+    // Strict interval check with 1.5ms tolerance for display sync jitter
+    if (elapsed >= frameInterval - 1.5) {
+      // Prevent time drift while avoiding double-renders
+      lastRenderTime = now - Math.min(Math.max(0, elapsed - frameInterval), frameInterval * 0.5);
       return true;
     }
     return false;
@@ -201,6 +223,7 @@ export function setupPacing(ctx) {
     },
     getProfile: () => profile,
     getTargetFps: () => targetFps,
+    setTargetFps,
     getFps: () => realFps,
     setRealFps: (fps) => { realFps = fps; },
     getFrameCpuMs: () => frameCpuMs,

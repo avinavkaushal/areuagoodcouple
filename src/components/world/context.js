@@ -140,7 +140,37 @@ export function createContext(root) {
       colliders.push(entry);
       return entry;
     },
-    requestShadowUpdate() {
+    shadowCallers: {},
+    shadowCallersInSec: {},
+    shadowCallerRates: {},
+    requestShadowUpdate(reason) {
+      let caller = reason;
+      if (!caller) {
+        try {
+          const stack = new Error().stack;
+          if (stack) {
+            const lines = stack.split('\n');
+            for (let i = 2; i < lines.length; i++) {
+              const line = lines[i];
+              if (!line.includes('context.js') && !line.includes('requestShadowUpdate')) {
+                const match = line.trim().match(/at\s+(?:([^\s(]+)\s+\((.*?)\)|(.*?))$/);
+                if (match) {
+                  const fn = match[1] || match[3] || 'anonymous';
+                  const rawFile = match[2] || match[3] || '';
+                  const fileMatch = rawFile.match(/([a-zA-Z0-9_\-]+\.jsx?)/);
+                  const file = fileMatch ? fileMatch[1] : 'unknown';
+                  caller = `${file}:${fn}`;
+                  break;
+                }
+              }
+            }
+          }
+        } catch {}
+      }
+      caller = caller || 'unknown';
+      ctx.shadowCallers[caller] = (ctx.shadowCallers[caller] || 0) + 1;
+      ctx.shadowCallersInSec[caller] = (ctx.shadowCallersInSec[caller] || 0) + 1;
+
       if (renderer.shadowMap) renderer.shadowMap.needsUpdate = true;
       if (ctx.sunLight?.shadow) ctx.sunLight.shadow.needsUpdate = true;
     }

@@ -24,6 +24,7 @@ import { setupFrames } from './world/frames.js';
 import { setupVinyl } from './world/vinyl.js';
 import { setupInteract } from './world/interact.js';
 import { setupCutscene } from './world/cutscene.js';
+import { setupShadowFrustum } from './world/shadowFrustum.js';
 
 function optimizeStaticSceneGraph(ctx) {
   if (!ctx || !ctx.scene || typeof ctx.scene.traverse !== 'function') return;
@@ -261,7 +262,8 @@ export async function startScene(root, options = {}) {
     if (ctx.sunLight?.shadow) {
       ctx.sunLight.shadow.autoUpdate = false;
     }
-    ctx.requestShadowUpdate?.();
+    setupShadowFrustum(ctx);
+    ctx.requestShadowUpdate?.('init');
 
     if (typeof window !== 'undefined') {
       window.__sceneCtx = ctx;
@@ -306,7 +308,7 @@ export async function startScene(root, options = {}) {
       timer.connect(document);
     }
 
-    let shadowUpdateAccumulator = 0;
+    let lastShadowUpdateTime = performance.now();
     let initialFrameCount = 0;
 
     function animate() {
@@ -319,7 +321,7 @@ export async function startScene(root, options = {}) {
       // Ensure crisp shadows on first 60 frames while everything settles
       if (initialFrameCount < 60) {
         initialFrameCount++;
-        ctx.requestShadowUpdate?.();
+        ctx.requestShadowUpdate?.('first-60-frames');
       }
 
       // Track shadow-map refreshes per second
@@ -329,6 +331,8 @@ export async function startScene(root, options = {}) {
           ctx.shadowRefreshesPerSec = shadowRefreshCount;
           shadowRefreshCount = 0;
           lastShadowSecTime = nowSec;
+          ctx.shadowCallerRates = { ...(ctx.shadowCallersInSec || {}) };
+          ctx.shadowCallersInSec = {};
         }
       }
 
@@ -345,11 +349,11 @@ export async function startScene(root, options = {}) {
       const currentProfile = ctx.pacing?.getProfile() || 'active';
       const targetShadowHz = (ctx.isEcoMode || currentProfile === 'idle') ? 4 : 15;
       ctx.shadowUpdateHz = targetShadowHz;
-      shadowUpdateAccumulator += dtReal * 1000;
+      const now = performance.now();
       const shadowIntervalMs = 1000 / targetShadowHz;
-      if (shadowUpdateAccumulator >= shadowIntervalMs) {
-        shadowUpdateAccumulator = 0;
-        ctx.requestShadowUpdate?.();
+      if (now - lastShadowUpdateTime >= shadowIntervalMs) {
+        lastShadowUpdateTime = now;
+        ctx.requestShadowUpdate?.(`governor-${targetShadowHz}Hz`);
       }
 
       // Draw calls & triangles tracking: only in debug mode

@@ -780,6 +780,7 @@ export function setupUI(ctx) {
       endTarget.set(...preset.target);
       transTime = 0;
       transitioning = true;
+      ctx.updateShadowFrustum?.(true);
     };
 
     if (ctx.freecam?.isActive?.()) {
@@ -1280,6 +1281,7 @@ export function setupUI(ctx) {
         transitioning = false;
         controls.enabled = true;
         controls.update();
+        ctx.updateShadowFrustum?.(true);
         const dist = camera.position.distanceTo(controls.target);
         console.log(
           `[Camera Preset Arrived] "${currentPresetLabel}" -> Cam Pos: [${camera.position.x.toFixed(2)}, ${camera.position.y.toFixed(2)}, ${camera.position.z.toFixed(2)}], Target: [${controls.target.x.toFixed(2)}, ${controls.target.y.toFixed(2)}, ${controls.target.z.toFixed(2)}], Distance: ${dist.toFixed(2)}m`
@@ -1470,6 +1472,12 @@ export function setupUI(ctx) {
         const shadowHz = ctx.shadowRefreshesPerSec ?? ctx.shadowUpdateHz ?? (profile === 'active' ? 15 : 4);
         const ecoState = ctx.isEcoMode ? 'ON' : 'OFF';
 
+        const callerEntries = Object.entries(ctx.shadowCallerRates || {})
+          .filter(([, count]) => count > 0);
+        const callerStr = callerEntries.length > 0
+          ? callerEntries.map(([caller, count]) => `${caller}: ${count}/s`).join(', ')
+          : (profile === 'idle' ? 'governor (4/s)' : 'governor (15/s)');
+
         if (ctx.pacing?.setRealFps) {
           ctx.pacing.setRealFps(smoothedFps);
         }
@@ -1491,7 +1499,7 @@ export function setupUI(ctx) {
           <div><b>Calls:</b> ${calls} scene + ${shadowCalls} shadow | <b>Tris:</b> ${tris.toLocaleString()}</div>
           <div><b>Geos:</b> ${geos} | <b>Textures:</b> ${texs} | <b>Programs:</b> ${programsCount}</div>
           <div><b>Lights:</b> ${cachedLightCounts.total} (${lightBreakdown})</div>
-          <div><b>Shadow Refreshes:</b> ${shadowHz} /s | <b>Eco:</b> ${ecoState}</div>
+          <div><b>Shadow Refreshes:</b> ${shadowHz} /s (${callerStr}) | <b>Eco:</b> ${ecoState}</div>
           <div><b>PixelRatio:</b> ${pr.toFixed(2)} | <b>Pixels:</b> ${(pixels / 1e6).toFixed(2)}M | <b>Quality:</b> Level ${qLevel}</div>
           <div style="font-size:10px;opacity:0.9"><b>Composer:</b> ${passListStr}</div>
           <div style="margin-top:4px"><b>Updaters (${ctx.updaters.length}):</b> Top 5 slowest:</div>

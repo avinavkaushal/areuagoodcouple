@@ -1,0 +1,100 @@
+{
+  "street_view": {
+    "fps": 31,
+    "frameCpuMs": 2.95,
+    "totalCalls": 329,
+    "sceneCalls": 252,
+    "shadowCalls": 77,
+    "triangles": 553924,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 4,
+    "pacingProfile": "idle",
+    "shadowCallers": {
+      "governor-4Hz": 4
+    }
+  },
+  "preset1_couple": {
+    "fps": 32,
+    "frameCpuMs": 2.94,
+    "totalCalls": 262,
+    "sceneCalls": 177,
+    "shadowCalls": 85,
+    "triangles": 548603,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 4,
+    "pacingProfile": "idle",
+    "shadowCallers": {
+      "governor-4Hz": 3
+    }
+  },
+  "preset2_espresso": {
+    "fps": 32,
+    "frameCpuMs": 3.27,
+    "totalCalls": 220,
+    "sceneCalls": 135,
+    "shadowCalls": 85,
+    "triangles": 526399,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 4,
+    "pacingProfile": "idle",
+    "shadowCallers": {
+      "governor-4Hz": 4
+    }
+  },
+  "preset3_menu": {
+    "fps": 31,
+    "frameCpuMs": 2.71,
+    "totalCalls": 209,
+    "sceneCalls": 124,
+    "shadowCalls": 85,
+    "triangles": 515047,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 4,
+    "pacingProfile": "idle",
+    "shadowCallers": {
+      "governor-4Hz": 4
+    }
+  },
+  "park_view": {
+    "fps": 31,
+    "frameCpuMs": 3.36,
+    "totalCalls": 584,
+    "sceneCalls": 499,
+    "shadowCalls": 85,
+    "triangles": 610589,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 4,
+    "pacingProfile": "idle",
+    "shadowCallers": {
+      "governor-4Hz": 4
+    }
+  },
+  "shadow_active": {
+    "fps": 44,
+    "frameCpuMs": 3.31,
+    "totalCalls": 588,
+    "sceneCalls": 503,
+    "shadowCalls": 85,
+    "triangles": 623636,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 8,
+    "pacingProfile": "idle",
+    "shadowCallers": {
+      "governor-4Hz": 4
+    }
+  },
+  "shadow_idle": {
+    "fps": 29,
+    "frameCpuMs": 3.2,
+    "totalCalls": 560,
+    "sceneCalls": 475,
+    "shadowCalls": 85,
+    "triangles": 532311,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 4,
+    "pacingProfile": "idle",
+    "shadowCallers": {
+      "governor-4Hz": 3
+    }
+  }
+}

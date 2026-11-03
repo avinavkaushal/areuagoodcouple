@@ -2194,10 +2194,10 @@ export function setupCity(ctx) {
   const streetLampHeadMat = new THREE.MeshStandardMaterial({
     color: 0xffedd5,
     emissive: 0xffdfaa,
-    emissiveIntensity: 2.2
+    emissiveIntensity: 0.85
   });
   ctx.streetLampHeadMat = streetLampHeadMat;
-  ctx.emissiveMaterials?.push({ material: streetLampHeadMat, baseIntensity: 2.2 });
+  ctx.emissiveMaterials?.push({ material: streetLampHeadMat, baseIntensity: 0.85 });
 
   const streetLampSpecs = [
     // Near sidewalk (z = 4.0, rotY: 0) - aligned with new building boundaries
@@ -2321,6 +2321,34 @@ export function setupCity(ctx) {
 
   const isLampsDebug = typeof window !== 'undefined' && window.location && window.location.search.includes('lamps');
 
+  const streetLampGlowMat = new THREE.SpriteMaterial({
+    map: makeGlowSpriteTexture(),
+    blending: THREE.NormalBlending,
+    transparent: true,
+    opacity: 0.25,
+    depthWrite: false
+  });
+  streetLampGlowMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = `
+      varying float vCamDist;
+      ${shader.vertexShader}
+    `.replace(
+      'gl_Position = projectionMatrix * mvPosition;',
+      `gl_Position = projectionMatrix * mvPosition;
+       vCamDist = length(mvPosition.xyz);`
+    );
+    shader.fragmentShader = `
+      varying float vCamDist;
+      ${shader.fragmentShader}
+    `.replace(
+      '#include <dithering_fragment>',
+      `#include <dithering_fragment>
+       float nearFade = smoothstep(0.8, 2.5, vCamDist);
+       gl_FragColor.a *= nearFade;`
+    );
+  };
+  ctx.addDisposer?.(() => streetLampGlowMat.dispose());
+
   streetLampSpecs.forEach((spec, i) => {
     lP.set(spec.x, -0.2, spec.z);
     lQ.setFromAxisAngle(upVec, spec.rotY);
@@ -2351,17 +2379,15 @@ export function setupCity(ctx) {
     }
 
     const glowPos = new THREE.Vector3(0, 4.8, 0.72).applyMatrix4(lM);
-    const spMat = glowSpriteMat.clone();
-    const lampGlow = new THREE.Sprite(spMat);
+    const lampGlow = new THREE.Sprite(streetLampGlowMat);
     lampGlow.position.copy(glowPos);
-    lampGlow.scale.set(2.4, 2.4, 1);
-    lampGlow.userData.baseOpacity = 0.85;
+    lampGlow.scale.set(0.96, 0.96, 1);
+    lampGlow.userData.baseOpacity = 0.25;
     lampGlow.userData.isStreetLamp = true;
     cityGroup.add(lampGlow);
     ctx.glowSprites?.push(lampGlow);
     ctx.streetLampGlows = ctx.streetLampGlows || [];
     ctx.streetLampGlows.push(lampGlow);
-    ctx.addDisposer?.(() => spMat.dispose());
   });
 
   lampPolesMesh.instanceMatrix.needsUpdate = true;

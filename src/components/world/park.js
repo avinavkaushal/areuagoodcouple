@@ -908,12 +908,12 @@ export function setupPark(ctx, parentGroup) {
     new THREE.MeshStandardMaterial({
       color: 0xffedd5,
       emissive: 0xffedd5,
-      emissiveIntensity: 2.0,
+      emissiveIntensity: 0.85,
       roughness: 0.2
     })
   );
   ctx.parkLanternMat = parkLanternMat;
-  ctx.emissiveMaterials?.push({ material: parkLanternMat, baseIntensity: 2.0 });
+  ctx.emissiveMaterials?.push({ material: parkLanternMat, baseIntensity: 0.85 });
 
   // Grand Entrance Gate Pillars (X = 18.5 and X = 22.5, Z = 30.7)
   const pillarBaseGeo = track(new THREE.BoxGeometry(0.68, 0.35, 0.68));
@@ -3034,11 +3034,30 @@ export function setupPark(ctx, parentGroup) {
       map: haloTex,
       color: 0xffedd5,
       transparent: true,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
-      opacity: 0.85
+      opacity: 0.25
     })
   );
+  haloSpriteMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = `
+      varying float vCamDist;
+      ${shader.vertexShader}
+    `.replace(
+      'gl_Position = projectionMatrix * mvPosition;',
+      `gl_Position = projectionMatrix * mvPosition;
+       vCamDist = length(mvPosition.xyz);`
+    );
+    shader.fragmentShader = `
+      varying float vCamDist;
+      ${shader.fragmentShader}
+    `.replace(
+      '#include <dithering_fragment>',
+      `#include <dithering_fragment>
+       float nearFade = smoothstep(0.8, 2.5, vCamDist);
+       gl_FragColor.a *= nearFade;`
+    );
+  };
 
   const lampPostCoords = [
     { x: 28.0, z: 32.65, addCollider: true }, // front, east of entry
@@ -3078,7 +3097,7 @@ export function setupPark(ctx, parentGroup) {
 
     const halo = new THREE.Sprite(haloSpriteMat);
     halo.position.set(lp.x, 2.46, lp.z);
-    halo.scale.set(1.35, 1.35, 1.0);
+    halo.scale.set(0.54, 0.54, 1.0);
     parkGroup.add(halo);
     haloSprites.push(halo);
 
@@ -3117,7 +3136,7 @@ export function setupPark(ctx, parentGroup) {
   // Also add a warm halo inside the Gazebo ceiling lantern
   const gazeboHalo = new THREE.Sprite(haloSpriteMat);
   gazeboHalo.position.set(GAZEBO_POS.x, 1.94, GAZEBO_POS.z);
-  gazeboHalo.scale.set(1.25, 1.25, 1.0);
+  gazeboHalo.scale.set(0.50, 0.50, 1.0);
   parkGroup.add(gazeboHalo);
   haloSprites.push(gazeboHalo);
 
@@ -3275,13 +3294,13 @@ export function setupPark(ctx, parentGroup) {
     rockerPivot2.rotation.x = Math.sin(t * 2.1 + 1.0) * 0.04;
 
     // 4. Sync Lamp Halo Opacity, Ground Light Pools & PointLights with Time-of-Day
-    const emissiveInt = parkLanternMat.emissiveIntensity ?? 1.0;
-    const isNightMode = emissiveInt > 1.2;
-    const lightFactor = Math.max(0.0, Math.min(1.0, emissiveInt / 2.0));
+    const emissiveInt = parkLanternMat.emissiveIntensity ?? 0.85;
+    const isNightMode = emissiveInt > 0.4;
+    const lightFactor = Math.max(0.0, Math.min(1.0, emissiveInt / 0.85));
 
     if (Math.abs(lightFactor - lastLightFactor) > 0.005) {
       lastLightFactor = lightFactor;
-      haloSpriteMat.opacity = 0.85 * lightFactor;
+      haloSpriteMat.opacity = 0.25 * lightFactor;
       parkLightPoolMat.opacity = 0.16 * lightFactor;
       parkLightPoolsMesh.visible = lightFactor > 0.01;
 

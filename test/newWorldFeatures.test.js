@@ -464,8 +464,8 @@ describe('New Modular World Features', () => {
     tod.setHour(21.5);
     assert.strictEqual(tod.getHour(), 21.5, 'setHour set to 21.5 (Night)');
     // Lamp posts turned on
-    assert.strictEqual(ctx.streetLampHeadMat.emissiveIntensity, 2.2, 'street lamp head emissive active at night');
-    assert.strictEqual(ctx.parkLanternMat.emissiveIntensity, 2.0, 'park lantern emissive active at night');
+    assert.strictEqual(ctx.streetLampHeadMat.emissiveIntensity, 0.85, 'street lamp head emissive active at night');
+    assert.strictEqual(ctx.parkLanternMat.emissiveIntensity, 0.85, 'park lantern emissive active at night');
     assert.strictEqual(ctx.lightPoolMat.visible, true, 'street lamp light pool visible at night');
     // Night moon visible in front of camera (negative Z)
     assert(ctx.moonGroup, 'moonGroup exists');

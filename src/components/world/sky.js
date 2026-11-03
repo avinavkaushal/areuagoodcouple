@@ -791,10 +791,10 @@ export function setupSky(ctx) {
     // Strictly ON at Dusk and Night; OFF during Daytime and Dawn
     const lampsOn = isDusk || isNight;
     if (ctx.streetLampHeadMat) {
-      ctx.streetLampHeadMat.emissiveIntensity = lampsOn ? 2.2 : 0.0;
+      ctx.streetLampHeadMat.emissiveIntensity = lampsOn ? 0.85 : 0.0;
     }
     if (ctx.parkLanternMat) {
-      ctx.parkLanternMat.emissiveIntensity = lampsOn ? 2.0 : 0.0;
+      ctx.parkLanternMat.emissiveIntensity = lampsOn ? 0.85 : 0.0;
     }
     if (ctx.lightPoolMat) {
       ctx.lightPoolMat.visible = lampsOn;

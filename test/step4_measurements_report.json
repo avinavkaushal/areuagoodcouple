@@ -1,0 +1,168 @@
+{
+  "sceneGraph": {
+    "staticCount": 780,
+    "dynamicCount": 431,
+    "total": 1211
+  },
+  "couple_day_q3": {
+    "fps": 42,
+    "frameCpuMs": 2.45,
+    "calls": 280,
+    "sceneCalls": 257,
+    "shadowCalls": 8,
+    "triangles": 475177,
+    "geometries": 346,
+    "textures": 102,
+    "programs": 57,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 45,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "pedestriansUpdater",
+        "ms": 0.08043805465176876
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.07521728191243994
+      },
+      {
+        "name": "parkAnimations",
+        "ms": 0.0542975196979239
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.039208672468660645
+      },
+      {
+        "name": "animals",
+        "ms": 0.020643189198331212
+      }
+    ],
+    "profile": "idle"
+  },
+  "espresso_day_q3": {
+    "fps": 40,
+    "frameCpuMs": 4.13,
+    "calls": 558,
+    "sceneCalls": 506,
+    "shadowCalls": 37,
+    "triangles": 589342,
+    "geometries": 439,
+    "textures": 123,
+    "programs": 63,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 41,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "pedestriansUpdater",
+        "ms": 0.03108844943550721
+      },
+      {
+        "name": "animals",
+        "ms": 0.024416567344031
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.022601587325191474
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.020695455794895533
+      },
+      {
+        "name": "trafficUpdater",
+        "ms": 0.011807281378844934
+      }
+    ],
+    "profile": "idle"
+  },
+  "menu_day_q3": {
+    "fps": 43,
+    "frameCpuMs": 2.07,
+    "calls": 198,
+    "sceneCalls": 174,
+    "shadowCalls": 9,
+    "triangles": 434178,
+    "geometries": 462,
+    "textures": 133,
+    "programs": 63,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 45,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "parkAnimations",
+        "ms": 0.04743879795780483
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.036740027079963364
+      },
+      {
+        "name": "pedestriansUpdater",
+        "ms": 0.029558080419145757
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.02694689478749001
+      },
+      {
+        "name": "animals",
+        "ms": 0.01798366609951454
+      }
+    ],
+    "profile": "idle"
+  },
+  "main_view_dusk_q3": {
+    "fps": 43,
+    "frameCpuMs": 2.88,
+    "calls": 318,
+    "sceneCalls": 303,
+    "shadowCalls": 0,
+    "triangles": 489017,
+    "geometries": 462,
+    "textures": 133,
+    "programs": 63,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 46,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "parkAnimations",
+        "ms": 0.12412885157122364
+      },
+      {
+        "name": "pedestriansUpdater",
+        "ms": 0.027575718289489078
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.023414824698303464
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.02070518294450792
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.01152021268293329
+      }
+    ],
+    "profile": "idle"
+  },
+  "idleTest": {
+    "profile": "idle",
+    "targetFps": 30,
+    "fps": 31
+  },
+  "overlayPauseTest": {
+    "profile": "hidden",
+    "targetFps": 0
+  },
+  "recoveryTest": {
+    "profile": "active",
+    "targetFps": 60
+  }
+}

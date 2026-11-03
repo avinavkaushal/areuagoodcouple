@@ -362,6 +362,32 @@ describe('World Population Modules (Dressing, Traffic, Pedestrians, Animals)', (
     assert.strictEqual(ctx.isPedestrianOnCrossing, false, 'isPedestrianOnCrossing reset on disposal');
   });
 
+  test('zebra crossing: single pedestrian with randomized pause intervals, traffic flows freely while pausing', () => {
+    const pedRes = setupPedestrians(ctx);
+    setupTraffic(ctx);
+
+    const crossingPeds = pedRes.pedestrians.filter((p) => p.type === 'crossing');
+    assert.strictEqual(crossingPeds.length, 1, 'exactly one dedicated crossing pedestrian exists');
+    assert.strictEqual(pedRes.pedestrians.some((p) => p.type === 'crossing_south'), false, 'no second crossing pedestrian');
+
+    const p0 = crossingPeds[0];
+    assert.strictEqual(p0.state, 'pausing', 'starts in pausing state on sidewalk');
+    assert.ok(p0.pauseTimer > 0, 'initial random pause timer assigned');
+    assert.strictEqual(ctx.isPedestrianOnCrossing, false, 'isPedestrianOnCrossing is false while pausing on sidewalk');
+
+    // Run traffic updater: vehicles move freely while pedestrian pauses
+    const v0 = ctx.traffic.getVehicles()[0];
+    const initialX = v0.x;
+    for (let i = 0; i < 5; i++) {
+      ctx.updaters.forEach((u) => u(0.1, i * 0.1));
+    }
+    assert.ok(v0.x > initialX, 'vehicle moves forward past initial position while pedestrian is pausing');
+    assert.strictEqual(v0.targetSpeed, v0.baseSpeed, 'vehicle target speed remains at cruising base speed');
+
+    // Cleanup
+    ctx.disposers.forEach((d) => d());
+  });
+
   // 4. ANIMALS MODULE TESTS
   test('setupAnimals: creates 2 cats and 1 stray dog with 5-segment tails, state machines, and interactive metadata', () => {
     const res = setupAnimals(ctx);

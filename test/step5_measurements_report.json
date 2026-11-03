@@ -1,0 +1,246 @@
+{
+  "initialState": {
+    "level": 3,
+    "mode": "Auto",
+    "isAuto": true,
+    "reason": "Normal (Headroom: 30.8ms)",
+    "pressure": "nominal",
+    "hasPressureObserver": true,
+    "overBudgetSec": 1,
+    "headroomSec": 0
+  },
+  "couple_day_q3": {
+    "fps": 43,
+    "frameCpuMs": 2.55,
+    "calls": 272,
+    "sceneCalls": 257,
+    "shadowCalls": 0,
+    "triangles": 452477,
+    "geometries": 346,
+    "textures": 102,
+    "programs": 57,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 46,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "pedestriansUpdater",
+        "ms": 0.0806034127794191
+      },
+      {
+        "name": "parkAnimations",
+        "ms": 0.05701404749526413
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.04802666235906039
+      },
+      {
+        "name": "animals",
+        "ms": 0.032258502885104304
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.020403543703385662
+      }
+    ],
+    "thermalGovernor": {
+      "level": 3,
+      "mode": "Auto",
+      "isAuto": true,
+      "reason": "Normal (Headroom: 30.8ms)",
+      "pressure": "nominal",
+      "hasPressureObserver": true,
+      "overBudgetSec": 1,
+      "headroomSec": 1
+    }
+  },
+  "espresso_day_q3": {
+    "fps": 42,
+    "frameCpuMs": 3.49,
+    "calls": 543,
+    "sceneCalls": 510,
+    "shadowCalls": 18,
+    "triangles": 545021,
+    "geometries": 439,
+    "textures": 124,
+    "programs": 63,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 44,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "anonymous",
+        "ms": 0.03154766910459478
+      },
+      {
+        "name": "pedestriansUpdater",
+        "ms": 0.02712479076302303
+      },
+      {
+        "name": "animals",
+        "ms": 0.023127612152190283
+      },
+      {
+        "name": "characters",
+        "ms": 0.01443648624162739
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.012650717543074093
+      }
+    ],
+    "thermalGovernor": {
+      "level": 3,
+      "mode": "Auto",
+      "isAuto": true,
+      "reason": "Normal (Headroom: 30.1ms)",
+      "pressure": "nominal",
+      "hasPressureObserver": true,
+      "overBudgetSec": 2,
+      "headroomSec": 1
+    }
+  },
+  "menu_day_q3": {
+    "fps": 42,
+    "frameCpuMs": 1.86,
+    "calls": 189,
+    "sceneCalls": 174,
+    "shadowCalls": 0,
+    "triangles": 411101,
+    "geometries": 462,
+    "textures": 134,
+    "programs": 63,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 44,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "parkAnimations",
+        "ms": 0.0327771017463937
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.03276350427106624
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.03177811999862879
+      },
+      {
+        "name": "pedestriansUpdater",
+        "ms": 0.027580083225347822
+      },
+      {
+        "name": "animals",
+        "ms": 0.009807879449814242
+      }
+    ],
+    "thermalGovernor": {
+      "level": 3,
+      "mode": "Auto",
+      "isAuto": true,
+      "reason": "Normal (Headroom: 31.4ms)",
+      "pressure": "nominal",
+      "hasPressureObserver": true,
+      "overBudgetSec": 3,
+      "headroomSec": 1
+    }
+  },
+  "main_view_dusk_q3": {
+    "fps": 45,
+    "frameCpuMs": 2.54,
+    "calls": 327,
+    "sceneCalls": 303,
+    "shadowCalls": 9,
+    "triangles": 512094,
+    "geometries": 462,
+    "textures": 134,
+    "programs": 63,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 46,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "parkAnimations",
+        "ms": 0.08680563613213665
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.03210195080403733
+      },
+      {
+        "name": "pedestriansUpdater",
+        "ms": 0.02603257182423578
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.02247556764678908
+      },
+      {
+        "name": "characters",
+        "ms": 0.01918868392949661
+      }
+    ],
+    "thermalGovernor": {
+      "level": 3,
+      "mode": "Auto",
+      "isAuto": true,
+      "reason": "Normal (Headroom: 30.4ms)",
+      "pressure": "nominal",
+      "hasPressureObserver": true,
+      "overBudgetSec": 4,
+      "headroomSec": 1
+    }
+  },
+  "pressureSerious": {
+    "level": 2,
+    "mode": "Auto",
+    "isAuto": true,
+    "reason": "Throttled: Compute Pressure (serious)",
+    "pressure": "serious",
+    "hasPressureObserver": true,
+    "overBudgetSec": 4,
+    "headroomSec": 0
+  },
+  "pressureCritical": {
+    "level": 1,
+    "mode": "Auto",
+    "isAuto": true,
+    "reason": "Throttled: Compute Pressure (critical)",
+    "pressure": "critical",
+    "hasPressureObserver": true,
+    "overBudgetSec": 4,
+    "headroomSec": 0
+  },
+  "pressureNominal": {
+    "level": 1,
+    "mode": "Auto",
+    "isAuto": true,
+    "reason": "Recovering (Pressure normal)",
+    "pressure": "nominal",
+    "hasPressureObserver": true,
+    "overBudgetSec": 4,
+    "headroomSec": 0
+  },
+  "throttledState": {
+    "level": 2,
+    "mode": "Auto",
+    "isAuto": true,
+    "reason": "Throttled: Frame CPU 15.1ms > 70% budget (11.7ms)",
+    "pressure": "nominal",
+    "hasPressureObserver": true,
+    "overBudgetSec": 3,
+    "headroomSec": 0
+  },
+  "manualOverrideState": {
+    "level": 3,
+    "mode": "Manual",
+    "isAuto": false,
+    "reason": "Manual override",
+    "pressure": "nominal",
+    "hasPressureObserver": true,
+    "overBudgetSec": 3,
+    "headroomSec": 0
+  }
+}

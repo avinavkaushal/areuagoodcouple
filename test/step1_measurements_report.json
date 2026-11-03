@@ -1,0 +1,317 @@
+{
+  "couple_day_q3": {
+    "name": "Preset 1: Couple & Cookies (Day, Q3)",
+    "fps": 47,
+    "frameCpuMs": 2.78,
+    "calls": 333,
+    "sceneCalls": 287,
+    "shadowCalls": 31,
+    "triangles": 495814,
+    "geometries": 359,
+    "textures": 105,
+    "programs": 57,
+    "pixelRatio": 1,
+    "lightCount": 6,
+    "lightsByType": {
+      "SpotLight": 4,
+      "HemisphereLight": 1,
+      "DirectionalLight": 1
+    },
+    "shadowRefreshesPerSec": 30,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "anonymous",
+        "ms": 0.1042132978154876
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.059106767376263324
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.04982732643484201
+      },
+      {
+        "name": "animals.js:2771",
+        "ms": 0.04100131576677904
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.025813505082236208
+      }
+    ],
+    "composerPasses": "RenderPass (1280x720) → UnrealBloomPass (640x360) → ShaderPass (1280x720) → OutputPass (1280x720)",
+    "qualityLevel": 3
+  },
+  "couple_night_q3": {
+    "name": "Preset 1: Couple & Cookies (Night, Q3)",
+    "fps": 47,
+    "frameCpuMs": 2.17,
+    "calls": 310,
+    "sceneCalls": 295,
+    "shadowCalls": 0,
+    "triangles": 482353,
+    "geometries": 376,
+    "textures": 105,
+    "programs": 57,
+    "pixelRatio": 1,
+    "lightCount": 6,
+    "lightsByType": {
+      "SpotLight": 4,
+      "HemisphereLight": 1,
+      "DirectionalLight": 1
+    },
+    "shadowRefreshesPerSec": 31,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "anonymous",
+        "ms": 0.06446681758121425
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.04303366135215035
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.04190331445515255
+      },
+      {
+        "name": "animals.js:2771",
+        "ms": 0.038921270174896855
+      },
+      {
+        "name": "pedestrians.js:507",
+        "ms": 0.019641314917853123
+      }
+    ],
+    "composerPasses": "RenderPass (1280x720) → UnrealBloomPass (640x360) → ShaderPass (1280x720) → OutputPass (1280x720)",
+    "qualityLevel": 3
+  },
+  "espresso_day_q3": {
+    "name": "Preset 2: L-Counter Gate & Espresso (Day, Q3)",
+    "fps": 47,
+    "frameCpuMs": 2.23,
+    "calls": 231,
+    "sceneCalls": 199,
+    "shadowCalls": 17,
+    "triangles": 447074,
+    "geometries": 379,
+    "textures": 107,
+    "programs": 57,
+    "pixelRatio": 1,
+    "lightCount": 6,
+    "lightsByType": {
+      "SpotLight": 4,
+      "HemisphereLight": 1,
+      "DirectionalLight": 1
+    },
+    "shadowRefreshesPerSec": 30,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "anonymous",
+        "ms": 0.07463346067709141
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.06284416770579054
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.032365255331487666
+      },
+      {
+        "name": "pedestrians.js:507",
+        "ms": 0.027010420752641214
+      },
+      {
+        "name": "animals.js:2771",
+        "ms": 0.016529350515928114
+      }
+    ],
+    "composerPasses": "RenderPass (1280x720) → UnrealBloomPass (640x360) → ShaderPass (1280x720) → OutputPass (1280x720)",
+    "qualityLevel": 3
+  },
+  "espresso_night_q3": {
+    "name": "Preset 2: L-Counter Gate & Espresso (Night, Q3)",
+    "fps": 47,
+    "frameCpuMs": 2.49,
+    "calls": 234,
+    "sceneCalls": 202,
+    "shadowCalls": 17,
+    "triangles": 470991,
+    "geometries": 379,
+    "textures": 107,
+    "programs": 57,
+    "pixelRatio": 1,
+    "lightCount": 6,
+    "lightsByType": {
+      "SpotLight": 4,
+      "HemisphereLight": 1,
+      "DirectionalLight": 1
+    },
+    "shadowRefreshesPerSec": 30,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "anonymous",
+        "ms": 0.08758294243540024
+      },
+      {
+        "name": "pedestrians.js:507",
+        "ms": 0.06483331584521568
+      },
+      {
+        "name": "animals.js:2771",
+        "ms": 0.058884082006404076
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.05569263836731202
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.040853963824407244
+      }
+    ],
+    "composerPasses": "RenderPass (1280x720) → UnrealBloomPass (640x360) → ShaderPass (1280x720) → OutputPass (1280x720)",
+    "qualityLevel": 3
+  },
+  "menu_day_q3": {
+    "name": "Preset 3: Inside Café & Menu Screens (Day, Q3)",
+    "fps": 47,
+    "frameCpuMs": 2.64,
+    "calls": 211,
+    "sceneCalls": 179,
+    "shadowCalls": 17,
+    "triangles": 443842,
+    "geometries": 379,
+    "textures": 107,
+    "programs": 57,
+    "pixelRatio": 1,
+    "lightCount": 6,
+    "lightsByType": {
+      "SpotLight": 4,
+      "HemisphereLight": 1,
+      "DirectionalLight": 1
+    },
+    "shadowRefreshesPerSec": 31,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "anonymous",
+        "ms": 0.11213912923576388
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.043294561953258044
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.030066751995317855
+      },
+      {
+        "name": "animals.js:2771",
+        "ms": 0.030033982592723635
+      },
+      {
+        "name": "pedestrians.js:507",
+        "ms": 0.028035761449478044
+      }
+    ],
+    "composerPasses": "RenderPass (1280x720) → UnrealBloomPass (640x360) → ShaderPass (1280x720) → OutputPass (1280x720)",
+    "qualityLevel": 3
+  },
+  "menu_night_q3": {
+    "name": "Preset 3: Inside Café & Menu Screens (Night, Q3)",
+    "fps": 48,
+    "frameCpuMs": 2.15,
+    "calls": 231,
+    "sceneCalls": 182,
+    "shadowCalls": 34,
+    "triangles": 486777,
+    "geometries": 379,
+    "textures": 107,
+    "programs": 57,
+    "pixelRatio": 1,
+    "lightCount": 6,
+    "lightsByType": {
+      "SpotLight": 4,
+      "HemisphereLight": 1,
+      "DirectionalLight": 1
+    },
+    "shadowRefreshesPerSec": 30,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "anonymous",
+        "ms": 0.10672365400554773
+      },
+      {
+        "name": "pedestrians.js:507",
+        "ms": 0.03498858069401546
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.031743395205340405
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.02000942987831286
+      },
+      {
+        "name": "animals.js:2771",
+        "ms": 0.018219794048679617
+      }
+    ],
+    "composerPasses": "RenderPass (1280x720) → UnrealBloomPass (640x360) → ShaderPass (1280x720) → OutputPass (1280x720)",
+    "qualityLevel": 3
+  },
+  "main_view_dusk_q3": {
+    "name": "Main View (Dusk, Q3)",
+    "fps": 44,
+    "frameCpuMs": 3.05,
+    "calls": 375,
+    "sceneCalls": 309,
+    "shadowCalls": 51,
+    "triangles": 547337,
+    "geometries": 379,
+    "textures": 107,
+    "programs": 57,
+    "pixelRatio": 1,
+    "lightCount": 6,
+    "lightsByType": {
+      "SpotLight": 4,
+      "HemisphereLight": 1,
+      "DirectionalLight": 1
+    },
+    "shadowRefreshesPerSec": 30,
+    "updaterCount": 21,
+    "slowestUpdaters": [
+      {
+        "name": "anonymous",
+        "ms": 0.11035749215001117
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.041883768868225
+      },
+      {
+        "name": "anonymous",
+        "ms": 0.036084728679857236
+      },
+      {
+        "name": "pedestrians.js:507",
+        "ms": 0.03452651878574386
+      },
+      {
+        "name": "animals.js:2771",
+        "ms": 0.015905903721996593
+      }
+    ],
+    "composerPasses": "RenderPass (1280x720) → UnrealBloomPass (640x360) → ShaderPass (1280x720) → OutputPass (1280x720)",
+    "qualityLevel": 3
+  }
+}

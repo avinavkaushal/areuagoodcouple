@@ -201,11 +201,11 @@ export function setupPedestrians(ctx) {
   // (Zero people inside cafe; all outdoor street population)
   // -------------------------------------------------------------
   const pedConfigs = [
-    // 0. Dedicated Crossing Pedestrian (Near -> Far -> Near along X = 15.0 zebra stripes)
+    // 0. Dedicated Crossing Pedestrian (Crosses along X = 15.0 zebra stripes at randomized intervals)
     {
       type: 'crossing',
       x: 15.0,
-      z: 3.5,
+      z: 2.4,
       minQ: 0,
       speed: 1.18,
       variant: 0,
@@ -336,13 +336,13 @@ export function setupPedestrians(ctx) {
       scale: 0.97,
       dir: 1
     },
-    // 13. Second Zebra Crossing Commuter (Crosses Far -> Near along X = 15.0)
+    // 12. Far Sidewalk Commuter Westbound (Walking along far sidewalk from +28 to -22, Z = 28.6)
     {
-      type: 'crossing_south',
-      x: 15.0,
-      z: 28.5,
+      type: 'sidewalk_far_west',
+      x: 16.0,
+      z: 28.6,
       minQ: 3,
-      speed: 1.14,
+      speed: 1.12,
       variant: 3,
       scale: 1.04,
       dir: -1
@@ -374,6 +374,7 @@ export function setupPedestrians(ctx) {
     col.minQ = cfg.minQ;
     colliders.push(col);
 
+    const isCrossing = cfg.type === 'crossing';
     return {
       index: idx,
       type: cfg.type,
@@ -390,10 +391,10 @@ export function setupPedestrians(ctx) {
       minQ: cfg.minQ,
       active: true,
       walkTimer: idx * 2.1,
-      pauseTimer: 0,
+      pauseTimer: isCrossing ? (6.0 + Math.random() * 8.0) : 0,
       orderTimer: 0,
       customerStep: 0, // 0: approach counter -> 1: order -> 2: back to sidewalk -> 3: walk away
-      state: cfg.speed > 0 ? 'walking' : 'idle',
+      state: isCrossing ? 'pausing' : (cfg.speed > 0 ? 'walking' : 'idle'),
       avoidOffset: 0
     };
   });
@@ -477,7 +478,7 @@ export function setupPedestrians(ctx) {
         }
 
         // Footpath player detection: if player is directly ahead within stopping distance, pedestrian stops / yields
-        if (p.type !== 'crossing' && p.type !== 'crossing_south') {
+        if (p.type !== 'crossing') {
           const isAhead = (p.direction > 0 && playerPos.x > p.x && (playerPos.x - p.x) < 1.4) ||
                           (p.direction < 0 && playerPos.x < p.x && (p.x - playerPos.x) < 1.4);
           if (isAhead && Math.abs(dz) < 0.65) {
@@ -565,40 +566,26 @@ export function setupPedestrians(ctx) {
 
       // AI decisions at 5 Hz
       if (runAI) {
-        // Dedicated Crossing Pedestrians
+        // Dedicated Crossing Pedestrian (Occasional, natural, randomized crossing)
         if (p.type === 'crossing') {
           if (p.state === 'walking') {
-            if (p.direction > 0 && p.z >= 28.5) {
+            if (p.direction > 0 && p.z >= 28.2) {
               p.state = 'pausing';
-              p.pauseTimer = 3.5;
-            } else if (p.direction < 0 && p.z <= 3.2) {
+              p.direction = -1;
+              // Randomized wait interval on far sidewalk: 12 to 24 seconds
+              p.pauseTimer = 12.0 + Math.random() * 12.0;
+            } else if (p.direction < 0 && p.z <= 2.45) {
               p.state = 'pausing';
-              p.pauseTimer = 3.5;
+              p.direction = 1;
+              // Randomized wait interval on near sidewalk: 12 to 24 seconds
+              p.pauseTimer = 12.0 + Math.random() * 12.0;
             }
           } else if (p.state === 'pausing') {
             p.pauseTimer -= 0.2;
             if (p.pauseTimer <= 0) {
-              p.direction *= -1;
               p.state = 'walking';
-            }
-          }
-          if (p.z >= 2.89 && p.z <= 27.11) {
-            isAnyCrossingRoad = true;
-          }
-        } else if (p.type === 'crossing_south') {
-          if (p.state === 'walking') {
-            if (p.direction < 0 && p.z <= 3.2) {
-              p.state = 'pausing';
-              p.pauseTimer = 3.5;
-            } else if (p.direction > 0 && p.z >= 28.5) {
-              p.state = 'pausing';
-              p.pauseTimer = 3.5;
-            }
-          } else if (p.state === 'pausing') {
-            p.pauseTimer -= 0.2;
-            if (p.pauseTimer <= 0) {
-              p.direction *= -1;
-              p.state = 'walking';
+              // Natural random variation in walking speed
+              p.speed = 1.12 + Math.random() * 0.16;
             }
           }
           if (p.z >= 2.89 && p.z <= 27.11) {
@@ -610,7 +597,7 @@ export function setupPedestrians(ctx) {
         } else if (p.type === 'sidewalk_near_west') {
           if (p.direction < 0 && p.x <= -20.0) p.direction = 1;
           else if (p.direction > 0 && p.x >= 20.0) p.direction = -1;
-        } else if (p.type === 'sidewalk_far' || p.type === 'sidewalk_far_2' || p.type === 'jogger') {
+        } else if (p.type === 'sidewalk_far' || p.type === 'sidewalk_far_2' || p.type === 'sidewalk_far_west' || p.type === 'jogger') {
           if (p.direction > 0 && p.x >= 32.0) p.direction = -1;
           else if (p.direction < 0 && p.x <= -28.0) p.direction = 1;
         } else if (p.type === 'park_stroller') {
@@ -620,7 +607,7 @@ export function setupPedestrians(ctx) {
       }
 
       // Footpath & road zebra crossing occupancy check on every frame
-      if (p.type === 'crossing' || p.type === 'crossing_south') {
+      if (p.type === 'crossing') {
         if (p.z >= 2.89 && p.z <= 27.11) {
           isAnyCrossingRoad = true;
         }
@@ -630,7 +617,7 @@ export function setupPedestrians(ctx) {
       if (p.speed > 0 && p.state === 'walking' && !playerInPath) {
         p.walkTimer += dt * (p.speed * 4.4);
 
-        if (p.type === 'crossing' || p.type === 'crossing_south') {
+        if (p.type === 'crossing') {
           p.z += p.direction * p.speed * dt;
           p.built.group.rotation.y = p.direction > 0 ? 0 : Math.PI;
         } else {
@@ -670,6 +657,15 @@ export function setupPedestrians(ctx) {
         p.baseY = currentGroundY;
         p.built.group.position.y = p.baseY + Math.sin(t * 2.2 + p.index) * 0.004;
 
+        // Crossing pedestrian looking left/right while waiting on sidewalk
+        if (p.type === 'crossing' && p.state === 'pausing' && p.built.headPivot) {
+          if (p.pauseTimer < 3.0) {
+            p.built.headPivot.rotation.y = Math.sin(t * 3.5) * 0.55;
+          } else {
+            p.built.headPivot.rotation.y = Math.sin(t * 1.2) * 0.18;
+          }
+        }
+
         // Chatting friends small gestures
         if (p.type === 'chatting') {
           p.built.headPivot.rotation.y = Math.sin(t * 2.0 + p.index) * 0.22;
@@ -679,10 +675,10 @@ export function setupPedestrians(ctx) {
 
       // Compute actual position clamped to the open middle of footpath
       let actualZ = p.z + p.avoidOffset;
-      if (p.type !== 'crossing' && p.type !== 'crossing_south' && p.type !== 'tea_patron' && p.z < 10.0) {
+      if (p.type !== 'crossing' && p.type !== 'tea_patron' && p.z < 10.0) {
         // Near sidewalk middle-of-footpath corridor: clear of shop steps (<= 1.2) and trees/dustbins (>= 3.4)
         actualZ = Math.max(1.3, Math.min(3.25, actualZ));
-      } else if (p.type !== 'crossing' && p.type !== 'crossing_south' && p.z > 20.0) {
+      } else if (p.type !== 'crossing' && p.z > 20.0) {
         // Far sidewalk corridor: clear of curb (27.0) and far dustbins (29.8)
         actualZ = Math.max(28.0, Math.min(29.8, actualZ));
       }

@@ -559,7 +559,7 @@ export function setupShop(ctx) {
     kit.geo('stoolFrame', () => s.frame);
     return s;
   })();
-  const stoolSeats = new THREE.InstancedMesh(stoolG.seat, mat(0xc98a4b, { roughness: 0.45, map: woodTex }), 4);
+  const stoolSeats = new THREE.InstancedMesh(stoolG.seat, mat(0xb8793a, { roughness: 0.5 }), 4);
   const stoolFrames = new THREE.InstancedMesh(stoolG.frame, mat(0x16181b, { roughness: 0.4, metalness: 0.6 }), 4);
   const stoolShadowGeo = geo('stoolShadow', () => new THREE.PlaneGeometry(0.65, 0.65));
   const stoolShadows = new THREE.InstancedMesh(stoolShadowGeo, shadowMat, 4);
@@ -590,6 +590,7 @@ export function setupShop(ctx) {
     im.instanceMatrix.needsUpdate = true;
     shopGroup.add(im);
   });
+  ctx.stoolSeats = stoolSeats;
 
   // ================================================================== CEILING DRESSING: planters, track lights
   const planterSpots = [

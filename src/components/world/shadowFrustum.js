@@ -8,10 +8,13 @@ const _worldSnapOffset = new THREE.Vector3();
 const _snappedFocus = new THREE.Vector3();
 
 // Frustum configuration:
-// Half-size ~26m gives a 52m x 52m box centered on camera focus.
-// Texel resolution at 2048x2048 map is ~0.025m (2.5 cm/texel, very crisp).
-// Culls distant street & park casters while keeping all preset casters sharp.
-const HALF_SIZE = 26.0;
+// Half-size 18m gives a 36m x 36m box centered on camera focus.
+// Texel resolution at 2048x2048 map is ~0.0175m (1.75 cm/texel, exceptionally crisp).
+// Culls distant street & park casters (< 60 shadow draws per preset) while keeping
+// all preset casters sharp and artifact-free.
+const HALF_SIZE = 18.0;
+const NEAR_PLANE = 18.0;
+const FAR_PLANE = 68.0;
 const MOVE_THRESHOLD = 2.0; // Only recalculate when camera focus moves > 2m
 
 /**
@@ -102,8 +105,8 @@ export function updateShadowFrustum(ctx, force = false) {
   shadowCam.right = HALF_SIZE;
   shadowCam.top = HALF_SIZE;
   shadowCam.bottom = -HALF_SIZE;
-  shadowCam.near = 5;
-  shadowCam.far = 95;
+  shadowCam.near = NEAR_PLANE;
+  shadowCam.far = FAR_PLANE;
   shadowCam.updateProjectionMatrix();
   shadowCam.updateMatrixWorld();
   shadowCam.matrixWorldInverse.copy(shadowCam.matrixWorld).invert();

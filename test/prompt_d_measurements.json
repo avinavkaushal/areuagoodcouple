@@ -1,25 +1,11 @@
 {
   "street_view": {
     "fps": 31,
-    "frameCpuMs": 2.95,
-    "totalCalls": 329,
-    "sceneCalls": 252,
-    "shadowCalls": 77,
-    "triangles": 553924,
-    "pixelRatio": 1,
-    "shadowRefreshesPerSec": 4,
-    "pacingProfile": "idle",
-    "shadowCallers": {
-      "governor-4Hz": 4
-    }
-  },
-  "preset1_couple": {
-    "fps": 32,
-    "frameCpuMs": 2.94,
-    "totalCalls": 262,
-    "sceneCalls": 177,
-    "shadowCalls": 85,
-    "triangles": 548603,
+    "frameCpuMs": 2.92,
+    "totalCalls": 326,
+    "sceneCalls": 268,
+    "shadowCalls": 58,
+    "triangles": 553540,
     "pixelRatio": 1,
     "shadowRefreshesPerSec": 4,
     "pacingProfile": "idle",
@@ -27,13 +13,27 @@
       "governor-4Hz": 3
     }
   },
+  "preset1_couple": {
+    "fps": 31,
+    "frameCpuMs": 2.72,
+    "totalCalls": 244,
+    "sceneCalls": 171,
+    "shadowCalls": 73,
+    "triangles": 490757,
+    "pixelRatio": 1,
+    "shadowRefreshesPerSec": 4,
+    "pacingProfile": "idle",
+    "shadowCallers": {
+      "governor-4Hz": 4
+    }
+  },
   "preset2_espresso": {
     "fps": 32,
-    "frameCpuMs": 3.27,
-    "totalCalls": 220,
-    "sceneCalls": 135,
-    "shadowCalls": 85,
-    "triangles": 526399,
+    "frameCpuMs": 2.71,
+    "totalCalls": 212,
+    "sceneCalls": 139,
+    "shadowCalls": 73,
+    "triangles": 506874,
     "pixelRatio": 1,
     "shadowRefreshesPerSec": 4,
     "pacingProfile": "idle",
@@ -42,12 +42,12 @@
     }
   },
   "preset3_menu": {
-    "fps": 31,
-    "frameCpuMs": 2.71,
-    "totalCalls": 209,
+    "fps": 32,
+    "frameCpuMs": 2.42,
+    "totalCalls": 197,
     "sceneCalls": 124,
-    "shadowCalls": 85,
-    "triangles": 515047,
+    "shadowCalls": 73,
+    "triangles": 476483,
     "pixelRatio": 1,
     "shadowRefreshesPerSec": 4,
     "pacingProfile": "idle",
@@ -57,11 +57,11 @@
   },
   "park_view": {
     "fps": 31,
-    "frameCpuMs": 3.36,
-    "totalCalls": 584,
-    "sceneCalls": 499,
-    "shadowCalls": 85,
-    "triangles": 610589,
+    "frameCpuMs": 4.33,
+    "totalCalls": 560,
+    "sceneCalls": 488,
+    "shadowCalls": 72,
+    "triangles": 532311,
     "pixelRatio": 1,
     "shadowRefreshesPerSec": 4,
     "pacingProfile": "idle",
@@ -70,12 +70,12 @@
     }
   },
   "shadow_active": {
-    "fps": 44,
-    "frameCpuMs": 3.31,
-    "totalCalls": 588,
-    "sceneCalls": 503,
-    "shadowCalls": 85,
-    "triangles": 623636,
+    "fps": 45,
+    "frameCpuMs": 4.08,
+    "totalCalls": 572,
+    "sceneCalls": 500,
+    "shadowCalls": 72,
+    "triangles": 576879,
     "pixelRatio": 1,
     "shadowRefreshesPerSec": 8,
     "pacingProfile": "idle",
@@ -84,17 +84,17 @@
     }
   },
   "shadow_idle": {
-    "fps": 29,
-    "frameCpuMs": 3.2,
-    "totalCalls": 560,
-    "sceneCalls": 475,
-    "shadowCalls": 85,
-    "triangles": 532311,
+    "fps": 31,
+    "frameCpuMs": 4.52,
+    "totalCalls": 565,
+    "sceneCalls": 493,
+    "shadowCalls": 72,
+    "triangles": 549024,
     "pixelRatio": 1,
     "shadowRefreshesPerSec": 4,
     "pacingProfile": "idle",
     "shadowCallers": {
-      "governor-4Hz": 3
+      "governor-4Hz": 4
     }
   }
 }

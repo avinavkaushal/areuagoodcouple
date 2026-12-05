@@ -1,47 +1,35 @@
-import { useState, useRef, useMemo, useEffect, lazy, Suspense } from 'react';
-import bgWebm from './assets/output.webm';
-import bgMp4 from './assets/output.mp4';
-import { parseChatFile, parseChatFiles, applyNicknameMapping } from './lib/parseChat';
+import { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
+import { createAnalyzerClient } from './lib/analyzerClient.js';
+import { getDeviceTimeZone } from './lib/analysisTime.js';
 import {
+  forgetStoredNicknameConfig,
+  getChatMapping,
   getStoredNicknameConfig,
+  rememberChatMapping,
   saveStoredNicknameConfig,
   resolveSenderMapping,
   buildSettingsMappings,
 } from './lib/nicknameConfig';
-import QuickNav from './components/QuickNav';
-import Hero from './components/Hero';
-import CrossPlatformStats from './components/CrossPlatformStats';
-import Milestones from './components/Milestones';
-import CalendarHeat from './components/CalendarHeat';
-import ReelStats from './components/ReelStats';
-import MediaBreakdown from './components/MediaBreakdown';
-import ActivityHeatmap from './components/ActivityHeatmap';
-import Initiator from './components/Initiator';
-import ResponseTime from './components/ResponseTime';
-import LoveWords from './components/LoveWords';
-import KeywordSearch from './components/KeywordSearch';
-import EmojiStats from './components/EmojiStats';
-import ReactionStats from './components/ReactionStats';
-import WordCloud from './components/WordCloud';
-import RandomMemory from './components/RandomMemory';
-import CalloutStreak from './components/CalloutStreak';
-import LongestMessage from './components/LongestMessage';
-import Outro from './components/Outro';
-import GlassButton from './components/GlassButton';
-import SettingsModal from './components/SettingsModal';
 import AmbientBackground from './components/AmbientBackground';
+import SkipLink from './components/SkipLink';
 import { installInteractions } from './lib/interactions';
-import SectionErrorBoundary from './components/SectionErrorBoundary';
 import UploadHero from './components/landing/UploadHero';
 import UploadDropzone from './components/landing/UploadDropzone';
 import ExportGuideTabs from './components/landing/ExportGuideTabs';
 import FaqAccordion from './components/landing/FaqAccordion';
 import SiteFooter from './components/landing/SiteFooter';
 import SiteHeader from './components/landing/SiteHeader';
+import ImportConfirmation from './components/landing/ImportConfirmation';
+import LandingBackdrop from './components/landing/LandingBackdrop';
 
 import { useCafePhotos } from './hooks/useCafePhotos';
+import { trapDialogTab, useModalDialog } from './hooks/useModalDialog.js';
 
 const Env3D = lazy(() => import('./components/Env3D'));
+const loadResults = () => import('./components/ResultsView');
+const ResultsView = lazy(loadResults);
+const emptyPlatforms = {};
+const senders = ['Her', 'Him'];
 
 function App() {
   const [is3DOpen, setIs3DOpen] = useState(() => {
@@ -56,29 +44,46 @@ function App() {
     return false;
   });
   const { photos, addFiles, clear: clearPhotos } = useCafePhotos();
-  const [messages, setMessages] = useState(null);
-  const [senders, setSenders] = useState(null);
-  const [rawSenders, setRawSenders] = useState(null);
   const [platform, setPlatform] = useState(null);
-  const [loadedPlatforms, setLoadedPlatforms] = useState({});
+  const [story, setStory] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [isParsing, setIsParsing] = useState(false);
+  const [job, setJob] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
   const [pendingChat, setPendingChat] = useState(null);
   const [pendingAdditionalChat, setPendingAdditionalChat] = useState(null);
+  const [isLinkOpen, setIsLinkOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [exportGuideTab, setExportGuideTab] = useState('whatsapp');
+  const [nameStorageStatus, setNameStorageStatus] = useState('');
 
   const fileInputRef = useRef(null);
   const addPlatformInputRef = useRef(null);
-  const uploadVideoRef = useRef(null);
+  const linkOpener = useRef(null);
+  const linkDialog = useModalDialog(isLinkOpen, linkOpener);
+  const analyzer = useRef(null);
+  const runningJob = useRef(null);
+  const committing = useRef(null);
+  const sessionMappings = useRef({});
+  const loadedPlatforms = story?.loadedPlatforms ?? emptyPlatforms;
+  const currentChat = loadedPlatforms[platform] || Object.values(loadedPlatforms)[0];
+  const hasChat = Boolean(currentChat);
+  const landingMain = useRef(null);
+  const wasShowingResults = useRef(false);
+
+  useEffect(() => {
+    if (wasShowingResults.current && !hasChat) {
+      landingMain.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    wasShowingResults.current = hasChat;
+  }, [hasChat]);
 
   const handleSelectPlatformTab = (platformId) => {
     setExportGuideTab(platformId);
     requestAnimationFrame(() => {
       const el = document.getElementById('export-guide');
       if (el) {
-        el.scrollIntoView({ behavior: 'smooth' });
+        el.scrollIntoView();
       }
     });
   };
@@ -86,263 +91,152 @@ function App() {
   // Global reactive layer: scroll parallax, section reveals
   useEffect(() => installInteractions(), []);
 
-  useEffect(() => {
-    if (messages) return;
-    const video = uploadVideoRef.current;
-    if (!video) return;
+  useEffect(() => () => analyzer.current?.dispose(), []);
 
-    video.muted = true;
-    video.defaultMuted = true;
+  const getAnalyzer = useCallback(() => {
+    analyzer.current ??= createAnalyzerClient();
+    return analyzer.current;
+  }, []);
 
-    const playVideo = () => {
-      const promise = video.play();
-      if (promise !== undefined) {
-        promise.catch(() => {});
-      }
-    };
+  const storyRevision = story?.revision;
+  const searchKeyword = useCallback((keyword, wholeWord) => getAnalyzer().request('search', {
+    keyword, wholeWord, revision: storyRevision,
+  }), [getAnalyzer, storyRevision]);
+  const rollMemory = useCallback(() => getAnalyzer().request('memory', { revision: storyRevision }), [getAnalyzer, storyRevision]);
 
-    playVideo();
-    video.addEventListener('loadeddata', playVideo);
-    video.addEventListener('canplay', playVideo);
-
-    return () => {
-      video.removeEventListener('loadeddata', playVideo);
-      video.removeEventListener('canplay', playVideo);
-    };
-  }, [messages]);
-
-  // Unified chronological message list merging all loaded platforms
-  const unifiedMessages = useMemo(() => {
-    const platformEntries = Object.values(loadedPlatforms || {});
-    if (platformEntries.length === 0) {
-      return messages || null;
-    }
-    const merged = [];
-    for (const entry of platformEntries) {
-      if (Array.isArray(entry.messages)) {
-        merged.push(...entry.messages);
-      }
-    }
-    merged.sort((a, b) => {
-      const ta = a.timestamp?.getTime() || a.date?.getTime() || 0;
-      const tb = b.timestamp?.getTime() || b.date?.getTime() || 0;
-      return ta - tb;
-    });
-    return merged;
-  }, [loadedPlatforms, messages]);
-
-  // Pre-filter valid non-system messages once for all downstream feature stats
-  const validMessages = useMemo(
-    () => (unifiedMessages || []).filter((m) => m && m.type !== 'system'),
-    [unifiedMessages]
-  );
-
-  async function validateAndProcessFiles(fileList) {
+  async function runJob(kind, label, work) {
+    if (runningJob.current) return;
+    const controller = new AbortController();
+    runningJob.current = controller;
+    setJob({ kind, label });
     setErrorMessage(null);
-    setPendingChat(null);
-    const files = Array.from(fileList || []).filter(Boolean);
-    if (files.length === 0) return;
+    try {
+      await work(getAnalyzer(), {
+        signal: controller.signal,
+        onProgress: (nextLabel) => {
+          if (runningJob.current === controller) setJob({ kind, label: nextLabel });
+        },
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (!story && analyzer.current?.isUnavailable()) {
+          analyzer.current.dispose();
+          analyzer.current = null;
+          setPendingChat(null);
+        }
+        setErrorMessage(error.message || 'The chat could not be analyzed.');
+      }
+    } finally {
+      if (runningJob.current === controller) {
+        runningJob.current = null;
+        setJob(null);
+      }
+    }
+  }
 
-    const areSupported = files.every((file) => {
-      const lowerName = (file.name || '').toLowerCase();
-      return (
-        lowerName.endsWith('.txt') ||
-        lowerName.endsWith('.json') ||
-        file.type === 'text/plain' ||
-        file.type === 'application/json'
-      );
+  function cancelJob() {
+    runningJob.current?.abort();
+    runningJob.current = null;
+    setJob(null);
+  }
+
+  function cancelImport(linked) {
+    if (committing.current && runningJob.current?.signal === committing.current) return;
+    cancelJob();
+    setErrorMessage(null);
+    if (linked) {
+      void analyzer.current?.request('discard').catch(() => {});
+      setPendingAdditionalChat(null);
+      setIsLinkOpen(false);
+    } else {
+      analyzer.current?.dispose();
+      analyzer.current = null;
+      setPendingChat(null);
+    }
+  }
+
+  function knownMapping(chat) {
+    return getChatMapping(sessionMappings.current, chat) || getChatMapping(getStoredNicknameConfig(), chat);
+  }
+
+  function withPreview(pending, preview) {
+    const chats = preview.chats.map((chat) => {
+      const previous = pending.preview?.chats.find((entry) => entry.platform === chat.platform);
+      const samePair = previous?.rawSenders.length === 2 && chat.rawSenders.length === 2
+        && chat.rawSenders.every((name) => previous.rawSenders.includes(name)
+          && previous.participantIds?.[name] === chat.participantIds?.[name]);
+      const { her, him } = samePair ? previous : resolveSenderMapping(chat.rawSenders, { mapping: knownMapping(chat) });
+      return { ...chat, her, him };
     });
+    return { ...pending, preview: { ...preview, chats } };
+  }
 
-    if (!areSupported) {
-      setErrorMessage(
-        'Invalid file format. Please upload a WhatsApp chat export (.txt), Telegram export (.json), or Instagram DM export (.json).'
-      );
+  function importOptions({ timeZone, dateOrders, conversations }) {
+    return { timeZone, dateOrders, conversations };
+  }
+
+  function openImport(fileList, linked = false) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (runningJob.current || !files.length) return;
+    const unsupported = files.filter((file) => {
+      const name = (file.name || '').toLowerCase();
+      return !name.endsWith('.txt') && !name.endsWith('.json') && file.type !== 'text/plain' && file.type !== 'application/json';
+    });
+    if (unsupported.length) {
+      setErrorMessage(`${unsupported.map(({ name }) => name).join(', ')}: Invalid file format. Use a WhatsApp .txt, Telegram .json, or Instagram .json export.`);
       return;
     }
 
-    setIsParsing(true);
+    const setPending = linked ? setPendingAdditionalChat : setPendingChat;
+    setPending(null);
+    if (!linked) void loadResults().catch(() => {});
+    void runJob(linked ? 'link' : 'import', 'Reading chat files…', async (client, work) => {
+      const sourceTimeZone = getDeviceTimeZone();
+      const pending = {
+        timeZone: linked ? currentChat.timeZone : sourceTimeZone,
+        dateOrders: {}, conversations: {}, rememberNames: false,
+      };
+      const { preview, platforms } = await client.request('open', {
+        files, sourceTimeZone, options: importOptions(pending), singlePlatformOnly: linked,
+      }, work);
+      work.signal.throwIfAborted();
 
-    try {
-      const storedConfig = getStoredNicknameConfig();
-      const parsed =
-        files.length > 1
-          ? await parseChatFiles(files, storedConfig.mapping || {})
-          : await parseChatFile(files[0], storedConfig.mapping || {});
-
-      // Batch upload with multiple platforms dropped together: ask user to map names for each platform
-      if (parsed.multiPlatform && Array.isArray(parsed.platforms)) {
-        for (const item of parsed.platforms) {
-          const itemRawSenders = item.rawSenders || [];
-          if (itemRawSenders.length !== 2) {
-            setErrorMessage(
-              `Chat export for ${item.platform} must have 2 participants. Found ${itemRawSenders.length}: ${itemRawSenders.join(', ')}`
-            );
-            setIsParsing(false);
-            return;
-          }
-        }
-
-        const batchPlatforms = parsed.platforms.map((p) => {
-          const rSenders = p.rawSenders || [];
-          const resolved = resolveSenderMapping(rSenders, storedConfig);
-          return {
-            platform: p.platform,
-            messages: p.messages,
-            rawSenders: rSenders,
-            her: resolved.her,
-            him: resolved.him,
-          };
-        });
-
-        const totalMsgs = parsed.platforms.reduce(
-          (acc, p) => acc + (p.messages || []).filter((m) => m.type !== 'system').length,
-          0
-        );
-
-        setPendingChat({
-          isBatch: true,
-          platforms: batchPlatforms,
-          totalMessages: totalMsgs,
-          fileName: parsed.platforms
-            .map((p) => (p.platform === 'instagram' ? 'Instagram' : p.platform === 'telegram' ? 'Telegram' : 'WhatsApp'))
-            .join(' + '),
-        });
-        setIsParsing(false);
-        return;
+      const next = withPreview({ ...pending, isBatch: platforms.length > 1, platform: platforms[0] }, preview);
+      const chat = next.preview.chats[0];
+      const remembered = chat && getChatMapping(getStoredNicknameConfig(), chat);
+      if (linked && next.platform === 'instagram' && !loadedPlatforms.instagram && preview.canConfirm
+          && remembered?.[chat.her] === 'Her' && remembered[chat.him] === 'Him') {
+        await confirmPending(client, work, next, true);
+      } else {
+        setPending(next);
       }
-
-      if (!parsed.messages || parsed.messages.length === 0) {
-        setErrorMessage(
-          'No chat messages could be parsed. Please make sure this is a valid WhatsApp, Telegram, or Instagram export.'
-        );
-        setIsParsing(false);
-        return;
-      }
-
-      const detectedRawSenders = parsed.rawSenders || [];
-      if (detectedRawSenders.length !== 2) {
-        setErrorMessage(
-          `This tool works with 2-person chats only. Found ${detectedRawSenders.length} participant(s)${
-            detectedRawSenders.length > 0 ? `: ${detectedRawSenders.join(', ')}` : '.'
-          }`
-        );
-        setIsParsing(false);
-        return;
-      }
-
-      // Resolve initial Her/Him mapping
-      const resolved = resolveSenderMapping(detectedRawSenders, storedConfig);
-
-      const platformLabel =
-        parsed.platform === 'instagram' ? 'Instagram' : parsed.platform === 'telegram' ? 'Telegram' : 'WhatsApp';
-      const displayName =
-        files.length > 1 ? `${files.length} ${platformLabel} export files` : files[0].name;
-
-      setPendingChat({
-        platform: parsed.platform,
-        messages: parsed.messages,
-        rawSenders: detectedRawSenders,
-        fileName: displayName,
-        her: resolved.her,
-        him: resolved.him,
-      });
-    } catch (err) {
-      setErrorMessage(
-        err?.message ||
-          'Failed to read and parse this file. Please ensure it is a valid WhatsApp, Telegram, or Instagram export.'
-      );
-    } finally {
-      setIsParsing(false);
-    }
+    });
   }
 
-  // Handle linking another platform export
-  async function validateAndProcessAdditionalFiles(fileList) {
-    const files = Array.from(fileList || []).filter(Boolean);
-    if (files.length === 0) return;
+  function changePreview(pending, changes, linked) {
+    const next = { ...pending, ...changes };
+    void runJob(linked ? 'link' : 'import', 'Checking the new selection…', async (client, work) => {
+      const { preview } = await client.request('preview', { options: importOptions(next) }, work);
+      work.signal.throwIfAborted();
+      (linked ? setPendingAdditionalChat : setPendingChat)(withPreview(next, preview));
+    });
+  }
 
-    try {
-      const storedConfig = getStoredNicknameConfig();
-      const parsed =
-        files.length > 1
-          ? await parseChatFiles(files, storedConfig.mapping || {})
-          : await parseChatFile(files[0], storedConfig.mapping || {});
-
-      if (parsed.multiPlatform) {
-        alert('Please add one platform at a time (WhatsApp, Telegram or Instagram).');
-        return;
-      }
-
-      if (!parsed.messages || parsed.messages.length === 0) {
-        alert('No chat messages could be parsed. Please make sure this is a valid WhatsApp, Telegram, or Instagram export.');
-        return;
-      }
-
-      const detectedRawSenders = parsed.rawSenders || [];
-      if (detectedRawSenders.length !== 2) {
-        alert(
-          `This tool works with 2-person chats only. Found ${detectedRawSenders.length} participant(s).`
-        );
-        return;
-      }
-
-      if (loadedPlatforms[parsed.platform]) {
-        const label =
-          parsed.platform === 'instagram' ? 'Instagram' : parsed.platform === 'telegram' ? 'Telegram' : 'WhatsApp';
-        if (!window.confirm(`${label} is already linked. Replace it with this export?`)) {
-          return;
-        }
-      }
-
-      const resolved = resolveSenderMapping(detectedRawSenders, storedConfig);
-      const displayName =
-        files.length > 1 ? `${files.length} ${parsed.platform} files` : files[0].name;
-
-      // If senders are already unambiguously known in saved mapping, link directly
-      if (
-        storedConfig.mapping?.[detectedRawSenders[0]] &&
-        storedConfig.mapping?.[detectedRawSenders[1]]
-      ) {
-        const mapping = {
-          [detectedRawSenders[0]]: storedConfig.mapping[detectedRawSenders[0]],
-          [detectedRawSenders[1]]: storedConfig.mapping[detectedRawSenders[1]],
-        };
-        const finalMsgs = applyNicknameMapping(parsed.messages, mapping);
-        setLoadedPlatforms((prev) => ({
-          ...prev,
-          [parsed.platform]: {
-            platform: parsed.platform,
-            messages: finalMsgs,
-            rawSenders: detectedRawSenders,
-            fileName: displayName,
-          },
-        }));
-      } else {
-        setPendingAdditionalChat({
-          platform: parsed.platform,
-          messages: parsed.messages,
-          rawSenders: detectedRawSenders,
-          fileName: displayName,
-          her: resolved.her,
-          him: resolved.him,
-        });
-      }
-    } catch (err) {
-      alert(err?.message || 'Failed to read and parse this export.');
-    }
+  function getRows(pending, kind, fileId, order, offset) {
+    return getAnalyzer().request('details', { revision: pending.preview.revision, kind, fileId, order, offset });
   }
 
   function handleFileChange(e) {
-    const files = e.target.files;
-    if (files && files.length > 0) {
-      validateAndProcessFiles(files);
-    }
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length > 0) openImport(files);
   }
 
   function handleAddPlatformFileChange(e) {
-    const files = e.target.files;
-    if (files && files.length > 0) {
-      validateAndProcessAdditionalFiles(files);
+    const files = Array.from(e.target.files || []);
+    if (files.length && !runningJob.current) {
+      setIsLinkOpen(true);
+      openImport(files, true);
     }
     // reset input so same file can be re-selected if needed
     e.target.value = '';
@@ -366,250 +260,146 @@ function App() {
     setIsDragging(false);
     const files = e.dataTransfer.files;
     if (files && files.length > 0) {
-      validateAndProcessFiles(files);
+      openImport(files);
     }
   }
 
-  // Pending screen mapping change handlers
-  const handlePendingHerChange = (val) => {
-    if (!pendingChat) return;
-    let nextHim = pendingChat.him;
-    if (val === pendingChat.him && pendingChat.rawSenders.length === 2) {
-      nextHim = pendingChat.rawSenders.find((s) => s !== val) || pendingChat.him;
-    }
-    setPendingChat((prev) => ({
-      ...prev,
-      her: val,
-      him: nextHim,
-    }));
-  };
-
-  const handlePendingHimChange = (val) => {
-    if (!pendingChat) return;
-    let nextHer = pendingChat.her;
-    if (val === pendingChat.her && pendingChat.rawSenders.length === 2) {
-      nextHer = pendingChat.rawSenders.find((s) => s !== val) || pendingChat.her;
-    }
-    setPendingChat((prev) => ({
-      ...prev,
-      her: nextHer,
-      him: val,
-    }));
-  };
-
-  const handleBatchHerChange = (platformKey, val) => {
-    setPendingChat((prev) => {
-      if (!prev || !prev.platforms) return prev;
-      return {
-        ...prev,
-        platforms: prev.platforms.map((p) => {
-          if (p.platform !== platformKey) return p;
-          let nextHim = p.him;
-          if (val === p.him && p.rawSenders.length === 2) {
-            nextHim = p.rawSenders.find((s) => s !== val) || p.him;
-          }
-          return { ...p, her: val, him: nextHim };
-        }),
-      };
-    });
-  };
-
-  const handleBatchHimChange = (platformKey, val) => {
-    setPendingChat((prev) => {
-      if (!prev || !prev.platforms) return prev;
-      return {
-        ...prev,
-        platforms: prev.platforms.map((p) => {
-          if (p.platform !== platformKey) return p;
-          let nextHer = p.her;
-          if (val === p.her && p.rawSenders.length === 2) {
-            nextHer = p.rawSenders.find((s) => s !== val) || p.her;
-          }
-          return { ...p, her: nextHer, him: val };
-        }),
-      };
-    });
-  };
-
-  const handleConfirmPending = () => {
-    if (!pendingChat) return;
-
-    const currentConfig = getStoredNicknameConfig();
-    const updatedMapping = { ...(currentConfig.mapping || {}) };
-
-    if (pendingChat.isBatch && Array.isArray(pendingChat.platforms)) {
-      const newLoaded = {};
-      let primaryHer = null;
-      let primaryHim = null;
-
-      for (const p of pendingChat.platforms) {
-        updatedMapping[p.her] = 'Her';
-        updatedMapping[p.him] = 'Him';
-
-        if (!primaryHer) primaryHer = p.her;
-        if (!primaryHim) primaryHim = p.him;
-
-        const pMapping = {
-          [p.her]: 'Her',
-          [p.him]: 'Him',
-        };
-        const mappedMsgs = applyNicknameMapping(p.messages, pMapping);
-        newLoaded[p.platform] = {
-          platform: p.platform,
-          messages: mappedMsgs,
-          rawSenders: p.rawSenders,
-          fileName: `${p.platform} export`,
-        };
-      }
-
-      saveStoredNicknameConfig({
-        ...currentConfig,
-        mapping: updatedMapping,
+  function updateImportMapping(setPending, platformKey, role, name) {
+    setPending((pending) => {
+      if (!pending) return pending;
+      const otherRole = role === 'her' ? 'him' : 'her';
+      const chats = pending.preview.chats.map((chat) => {
+        if (chat.platform !== platformKey) return chat;
+        return { ...chat, [role]: name, [otherRole]: chat.rawSenders.find((sender) => sender !== name) };
       });
+      return { ...pending, preview: { ...pending.preview, chats } };
+    });
+  }
 
-      setLoadedPlatforms(newLoaded);
-      setPlatform('unified');
-      setRawSenders([primaryHer, primaryHim]);
-      setSenders(['Her', 'Him']);
+  function saveRememberedMappings(records) {
+    setNameStorageStatus(saveStoredNicknameConfig(records)
+      ? ''
+      : 'Could not save names on this device. Your current story still has its assignments.');
+  }
 
-      const allMerged = Object.values(newLoaded)
-        .flatMap((x) => x.messages)
-        .sort((a, b) => (a.timestamp?.getTime() || 0) - (b.timestamp?.getTime() || 0));
-      setMessages(allMerged);
-      setPendingChat(null);
-      return;
+  async function publishStory(client, prepared, nextPlatform, work) {
+    work.signal.throwIfAborted();
+    committing.current = work.signal;
+    setJob((previous) => ({ ...previous, cancellable: false }));
+    try {
+      await client.request('publish', { revision: prepared.revision }, { signal: work.signal });
+      work.signal.throwIfAborted();
+      setStory({ ...prepared.snapshot, revision: prepared.revision });
+      setPlatform(nextPlatform);
+    } finally {
+      if (committing.current === work.signal) committing.current = null;
     }
+  }
 
-    // Single platform upload
-    const mapping = {
-      [pendingChat.her]: 'Her',
-      [pendingChat.him]: 'Him',
-    };
+  async function confirmPending(client, work, pending, linked) {
+    let session = sessionMappings.current;
+    let remembered = pending.rememberNames ? getStoredNicknameConfig() : null;
+    const mappings = {};
+    for (const chat of pending.preview.chats) {
+      session = rememberChatMapping(session, chat, chat.her, chat.him);
+      if (remembered) remembered = rememberChatMapping(remembered, chat, chat.her, chat.him);
+      mappings[chat.platform] = getChatMapping(session, chat);
+    }
+    const prepared = await client.request('prepare', {
+      revision: pending.preview.revision, mappings, replaceStory: !linked,
+    }, work);
+    await publishStory(client, prepared, linked ? platform : pending.isBatch ? 'unified' : pending.platform, work);
+    work.signal.throwIfAborted();
+    sessionMappings.current = session;
+    if (remembered) saveRememberedMappings(remembered);
+    (linked ? setPendingAdditionalChat : setPendingChat)(null);
+    if (linked) setIsLinkOpen(false);
+  }
 
-    saveStoredNicknameConfig({
-      ...currentConfig,
-      mapping: {
-        ...updatedMapping,
-        ...mapping,
-      },
-    });
-
-    const finalMessages = applyNicknameMapping(pendingChat.messages, mapping);
-
-    setLoadedPlatforms({
-      [pendingChat.platform]: {
-        platform: pendingChat.platform,
-        messages: finalMessages,
-        rawSenders: pendingChat.rawSenders,
-        fileName: pendingChat.fileName,
-      },
-    });
-
-    setPlatform(pendingChat.platform);
-    setRawSenders(pendingChat.rawSenders);
-    setSenders(['Her', 'Him']);
-    setMessages(finalMessages);
-    setPendingChat(null);
+  const handleConfirmPending = (pending, linked) => {
+    if (!pending?.preview.canConfirm) return;
+    return runJob(linked ? 'link' : 'import', 'Analyzing messages…', (client, work) => confirmPending(client, work, pending, linked));
   };
 
-  const handleConfirmAdditionalPlatform = () => {
-    if (!pendingAdditionalChat) return;
-
-    const mapping = {
-      [pendingAdditionalChat.her]: 'Her',
-      [pendingAdditionalChat.him]: 'Him',
-    };
-
-    const currentConfig = getStoredNicknameConfig();
-    saveStoredNicknameConfig({
-      ...currentConfig,
-      mapping: {
-        ...(currentConfig.mapping || {}),
-        ...mapping,
-      },
-    });
-
-    const finalMessages = applyNicknameMapping(pendingAdditionalChat.messages, mapping);
-
-    setLoadedPlatforms((prev) => ({
-      ...prev,
-      [pendingAdditionalChat.platform]: {
-        platform: pendingAdditionalChat.platform,
-        messages: finalMessages,
-        rawSenders: pendingAdditionalChat.rawSenders,
-        fileName: pendingAdditionalChat.fileName,
-      },
-    }));
-
-    setPendingAdditionalChat(null);
+  const handleForgetNames = () => {
+    sessionMappings.current = {};
+    setNameStorageStatus(forgetStoredNicknameConfig()
+      ? 'Saved names cleared.'
+      : 'Could not clear saved names in this browser.');
   };
 
   const handleResetChat = () => {
-    setMessages(null);
-    setSenders(null);
-    setRawSenders(null);
+    cancelJob();
+    analyzer.current?.dispose();
+    analyzer.current = null;
+    setStory(null);
     setPlatform(null);
-    setLoadedPlatforms({});
+    setIsSettingsOpen(false);
     setPendingChat(null);
     setPendingAdditionalChat(null);
+    setIsLinkOpen(false);
     setErrorMessage(null);
   };
 
   const handleRemovePlatform = (platformKey) => {
-    const next = { ...loadedPlatforms };
-    delete next[platformKey];
-    const remainingKeys = Object.keys(next);
-    if (remainingKeys.length === 0) {
+    const remainingKeys = Object.keys(loadedPlatforms).filter((key) => key !== platformKey);
+    if (!remainingKeys.length) {
       handleResetChat();
       return;
     }
-    setLoadedPlatforms(next);
-    setPlatform(remainingKeys[0]);
-    setRawSenders(next[remainingKeys[0]].rawSenders);
-  };
-
-  // Re-map messages when settings are modified inside dashboard
-  const handleSaveSettingsMapping = ({ her, him, prevHer, mapping }) => {
-    const { perPlatform, combined } = buildSettingsMappings(loadedPlatforms, { her, him, prevHer });
-    const currentConfig = getStoredNicknameConfig();
-    const fullMapping = { ...(currentConfig.mapping || {}), ...(mapping || {}), ...combined };
-    saveStoredNicknameConfig({ ...currentConfig, mapping: fullMapping });
-
-    setLoadedPlatforms((prev) => {
-      const next = {};
-      for (const key of Object.keys(prev)) {
-        const item = prev[key];
-        next[key] = {
-          ...item,
-          messages: applyNicknameMapping(item.messages, perPlatform[key] || mapping || {}),
-        };
-      }
-      return next;
+    void runJob('update', 'Updating platform stats…', async (client, work) => {
+      const prepared = await client.request('prepare', { remove: platformKey }, work);
+      await publishStory(client, prepared, remainingKeys[0], work);
     });
-    if (messages) {
-      setMessages(applyNicknameMapping(messages, { ...(mapping || {}), ...combined }));
-      setSenders(['Her', 'Him']);
-    }
   };
 
-  if (!messages) {
+  const handleSaveSettingsMapping = ({ her, him, prevHer }) => {
+    if (her === him) return;
+    void runJob('update', 'Updating participant stats…', async (client, work) => {
+      const { perPlatform } = buildSettingsMappings(loadedPlatforms, { her, him, prevHer, activePlatform: currentChat.platform });
+      const changed = await client.request('prepare', { mappings: perPlatform }, work);
+      await publishStory(client, changed, platform, work);
+      work.signal.throwIfAborted();
+      let session = sessionMappings.current;
+      let remembered = getStoredNicknameConfig();
+      let updateRemembered = false;
+      for (const [key, chat] of Object.entries(loadedPlatforms)) {
+        const [nextHer, nextHim] = senders.map((role) => chat.rawSenders.find((name) => perPlatform[key][name] === role));
+        session = rememberChatMapping(session, chat, nextHer, nextHim);
+        if (getChatMapping(remembered, chat)) {
+          remembered = rememberChatMapping(remembered, chat, nextHer, nextHim);
+          updateRemembered = true;
+        }
+      }
+      sessionMappings.current = session;
+      if (updateRemembered) saveRememberedMappings(remembered);
+    });
+  };
+
+  const pending = isLinkOpen ? pendingAdditionalChat : pendingChat;
+  const setPending = isLinkOpen ? setPendingAdditionalChat : setPendingChat;
+  const confirmation = pending && (
+    <ImportConfirmation
+      pending={pending}
+      linked={isLinkOpen}
+      busy={Boolean(job)}
+      replacing={isLinkOpen && Boolean(loadedPlatforms[pending.platform])}
+      onRows={(...args) => getRows(pending, ...args)}
+      onOptions={(changes) => changePreview(pending, changes, isLinkOpen)}
+      onMapping={(...args) => updateImportMapping(setPending, ...args)}
+      onRemember={(rememberNames) => setPending((prev) => prev && { ...prev, rememberNames })}
+      onConfirm={() => handleConfirmPending(pending, isLinkOpen)}
+      onCancel={() => cancelImport(isLinkOpen)}
+    />
+  );
+
+  if (!hasChat) {
     return (
-      <div className="min-h-[100svh] flex flex-col items-center text-cloud px-5 sm:px-6 pt-[calc(4.5rem+env(safe-area-inset-top,0px))] sm:pt-[calc(5.5rem+env(safe-area-inset-top,0px))] pb-12 select-none relative">
+      <div className="min-h-[100svh] flex flex-col items-center text-cloud pl-[max(1.25rem,env(safe-area-inset-left,0px))] pr-[max(1.25rem,env(safe-area-inset-right,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] pt-[calc(4.5rem+env(safe-area-inset-top,0px))] sm:pt-[calc(5.5rem+env(safe-area-inset-top,0px))] pb-[max(3rem,env(safe-area-inset-bottom,0px))] select-none relative">
+        <SkipLink />
         <AmbientBackground />
 
-        {/* Looping background video */}
-        <video
-          ref={uploadVideoRef}
-          autoPlay
-          muted
-          loop
-          playsInline
-          style={{ opacity: 0.70 }}
-          className="fixed inset-0 w-full h-full object-cover z-0 pointer-events-none motion-reduce:hidden"
-        >
-          <source src={bgWebm} type="video/webm" />
-          <source src={bgMp4} type="video/mp4" />
-        </video>
+        <LandingBackdrop busy={Boolean(job) || is3DOpen} />
 
         {/* Gradient overlay between video and card content for legibility */}
         <div className="fixed inset-0 bg-gradient-to-b from-night/90 via-night/65 to-night/95 pointer-events-none z-0" />
@@ -617,13 +407,14 @@ function App() {
         {/* Sticky Glass Site Header */}
         <SiteHeader onReset={handleResetChat} />
 
-        <div className={`w-full max-w-[560px] flex flex-col items-center relative z-10 ${pendingChat ? 'my-auto flex-1 justify-center' : ''}`}>
+        <main id="main-content" ref={landingMain} tabIndex={-1} className={`w-full max-w-[560px] flex flex-col items-center relative z-10 ${pendingChat ? 'my-auto flex-1 justify-center' : ''}`}>
           {!pendingChat && <UploadHero />}
 
           {/* Main Drop / Upload / Confirmation Card */}
           <UploadDropzone
             pendingChat={pendingChat}
-            isParsing={isParsing}
+            job={job}
+            onCancelJob={() => cancelImport(false)}
             isDragging={isDragging}
             errorMessage={errorMessage}
             fileInputRef={fileInputRef}
@@ -631,14 +422,10 @@ function App() {
             handleDragOver={handleDragOver}
             handleDragLeave={handleDragLeave}
             handleDrop={handleDrop}
-            handleResetChat={handleResetChat}
-            handleConfirmPending={handleConfirmPending}
-            handlePendingHerChange={handlePendingHerChange}
-            handlePendingHimChange={handlePendingHimChange}
-            handleBatchHerChange={handleBatchHerChange}
-            handleBatchHimChange={handleBatchHimChange}
             onSelectPlatformTab={handleSelectPlatformTab}
-          />
+          >
+            {confirmation}
+          </UploadDropzone>
 
           {!pendingChat && (
             <div className="w-full space-y-6 sm:space-y-8 mt-6 sm:mt-8">
@@ -646,7 +433,7 @@ function App() {
                 activeTab={exportGuideTab}
                 onSelectTab={setExportGuideTab}
               />
-              <FaqAccordion />
+              <FaqAccordion onForgetNames={handleForgetNames} nameStorageStatus={nameStorageStatus} />
               <SiteFooter
                 onUnlock={() => setIs3DOpen(true)}
                 photos={photos}
@@ -655,7 +442,7 @@ function App() {
               />
             </div>
           )}
-        </div>
+        </main>
 
         {is3DOpen && (
           <Suspense fallback={null}>
@@ -670,238 +457,85 @@ function App() {
     );
   }
 
-  // Current active mapping for settings modal
-  const currentStoredConfig = getStoredNicknameConfig();
-  const currentHerSender = (rawSenders?.[0] && currentStoredConfig.mapping?.[rawSenders[0]] === 'Her')
-    ? rawSenders[0]
-    : (rawSenders?.[1] && currentStoredConfig.mapping?.[rawSenders[1]] === 'Her')
-    ? rawSenders[1]
-    : Object.entries(currentStoredConfig.mapping || {}).find(([, v]) => v === 'Her')?.[0]
-    || rawSenders?.[0]
-    || 'Her';
-
-  const currentHimSender = (rawSenders?.[1] && currentStoredConfig.mapping?.[rawSenders[1]] === 'Him')
-    ? rawSenders[1]
-    : (rawSenders?.[0] && currentStoredConfig.mapping?.[rawSenders[0]] === 'Him')
-    ? rawSenders[0]
-    : Object.entries(currentStoredConfig.mapping || {}).find(([, v]) => v === 'Him')?.[0]
-    || rawSenders?.[1]
-    || 'Him';
-
-
   return (
-    <div className="text-cloud relative min-h-screen pb-28 md:pb-12">
-      <AmbientBackground />
-
-      <QuickNav messages={validMessages} onOpenSettings={() => setIsSettingsOpen(true)} />
-
-      {/* Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        platform={platform}
+    <Suspense fallback={<p role="status" className="p-8 text-center text-cloud">Opening your story…</p>}>
+      <ResultsView
+        analysis={story.analysis}
         loadedPlatforms={loadedPlatforms}
-        onAddPlatform={() => addPlatformInputRef.current?.click()}
+        platform={platform}
+        currentChat={currentChat}
+        isSettingsOpen={isSettingsOpen}
+        setIsSettingsOpen={setIsSettingsOpen}
+        onAddPlatform={(event) => {
+          if (job) return;
+          linkOpener.current = event.currentTarget;
+          addPlatformInputRef.current?.click();
+        }}
         onRemovePlatform={handleRemovePlatform}
-        rawSenders={rawSenders}
-        currentMapping={{ her: currentHerSender, him: currentHimSender }}
         onSaveMapping={handleSaveSettingsMapping}
+        onForgetNames={handleForgetNames}
         onResetChat={handleResetChat}
-      />
+        nameStorageStatus={nameStorageStatus}
+        searchKeyword={searchKeyword}
+        rollMemory={rollMemory}
+      >
+        {!isLinkOpen && (job || errorMessage) && (
+          <div className="fixed z-[60] inset-x-4 bottom-24 sm:inset-x-auto sm:right-4 glass glass-strong rounded-2xl p-3 text-sm text-cloud">
+            {job && <p role="status">{job.label}</p>}
+            {errorMessage && <p role="alert" className="whitespace-pre-line text-red-200">{errorMessage}</p>}
+            {!job && errorMessage && <button type="button" className="mt-2 text-pink underline" onClick={() => setErrorMessage(null)}>Dismiss</button>}
+          </div>
+        )}
 
-      {/* Hidden file input for linking additional platforms */}
-      <input
-        ref={addPlatformInputRef}
-        type="file"
-        multiple
-        accept=".txt,.json,text/plain,application/json"
-        onChange={handleAddPlatformFileChange}
-        className="hidden"
-      />
+        {/* Hidden file input for linking additional platforms */}
+        <input
+          ref={addPlatformInputRef}
+          type="file"
+          multiple
+          accept=".txt,.json,text/plain,application/json"
+          onChange={handleAddPlatformFileChange}
+          className="hidden"
+        />
 
-      {/* Modal for mapping new platform participants when adding a platform */}
-      {pendingAdditionalChat && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in"
-          style={{ background: 'var(--scrim)', WebkitBackdropFilter: 'blur(10px)', backdropFilter: 'blur(10px)' }}
-          onClick={() => setPendingAdditionalChat(null)}
-        >
-          <div
-            className="w-full max-w-md glass glass-strong rounded-[32px] p-6 sm:p-8 relative select-none animate-pop-in"
-            onClick={(e) => e.stopPropagation()}
+        {isLinkOpen && (
+          <dialog
+            ref={linkDialog}
+            aria-labelledby="linked-chat-title"
+            className="analyzer-dialog open:flex items-center justify-center pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] animate-fade-in"
+            onClick={(event) => { if (event.target === event.currentTarget && !job) cancelImport(true); }}
+            onCancel={(event) => { event.preventDefault(); cancelImport(true); }}
+            onKeyDown={trapDialogTab}
           >
-
-            <button
-              type="button"
-              onClick={() => setPendingAdditionalChat(null)}
-              className="lg-icon-btn absolute top-4 right-4 sm:top-5 sm:right-5"
-              aria-label="Close"
+            <div
+              className="w-full max-w-md max-h-full overflow-y-auto overscroll-contain glass glass-strong rounded-[32px] p-6 relative"
             >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-
-            <span className="font-sans text-xs uppercase tracking-wider text-pink font-semibold block mb-1">
-              Link {pendingAdditionalChat.platform === 'instagram' ? 'Instagram' : pendingAdditionalChat.platform === 'telegram' ? 'Telegram' : 'WhatsApp'}
-            </span>
-
-            <h3 className="font-serif text-2xl text-cloud font-semibold mb-2">
-              Assign Chat Names
-            </h3>
-
-            <p className="font-sans text-xs text-cloud/60 mb-5">
-              Found {pendingAdditionalChat.messages.length.toLocaleString()} messages in{' '}
-              {pendingAdditionalChat.fileName}. Match names to Her &amp; Him to merge into your unified story.
-            </p>
-
-            <div className="space-y-4 mb-6">
-              <div>
-                <label className="block text-xs font-sans text-cloud/70 mb-1.5">
-                  Which name is <strong className="text-pink font-semibold">Her</strong>?
-                </label>
-                <select
-                  value={pendingAdditionalChat.her}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    let nextHim = pendingAdditionalChat.him;
-                    if (val === pendingAdditionalChat.him && pendingAdditionalChat.rawSenders.length === 2) {
-                      nextHim =
-                        pendingAdditionalChat.rawSenders.find((s) => s !== val) ||
-                        pendingAdditionalChat.him;
-                    }
-                    setPendingAdditionalChat((prev) => ({ ...prev, her: val, him: nextHim }));
-                  }}
-                  className="w-full glass-field px-3.5 py-2.5 text-sm cursor-pointer"
-                >
-                  {pendingAdditionalChat.rawSenders.map((s) => (
-                    <option key={s} value={s} className="bg-night text-cloud">
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-sans text-cloud/70 mb-1.5">
-                  Which name is <strong className="text-pink font-semibold">Him</strong>?
-                </label>
-                <select
-                  value={pendingAdditionalChat.him}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    let nextHer = pendingAdditionalChat.her;
-                    if (val === pendingAdditionalChat.her && pendingAdditionalChat.rawSenders.length === 2) {
-                      nextHer =
-                        pendingAdditionalChat.rawSenders.find((s) => s !== val) ||
-                        pendingAdditionalChat.her;
-                    }
-                    setPendingAdditionalChat((prev) => ({ ...prev, her: nextHer, him: val }));
-                  }}
-                  className="w-full glass-field px-3.5 py-2.5 text-sm cursor-pointer"
-                >
-                  {pendingAdditionalChat.rawSenders.map((s) => (
-                    <option key={s} value={s} className="bg-night text-cloud">
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="flex flex-col items-center gap-3">
-              <GlassButton text="Link &amp; Merge Platform" onClick={handleConfirmAdditionalPlatform} icon="sparkle" />
+              <h2 id="linked-chat-title" tabIndex={-1} data-dialog-initial-focus className="mb-4 font-serif text-2xl font-semibold">Confirm linked chat</h2>
+              <p role="status" className={job ? 'mb-2 text-sm text-cloud' : 'sr-only'}>{job?.label}</p>
+              {errorMessage && <p role="alert" className="mb-4 whitespace-pre-line wrap-anywhere text-sm text-red-200">{errorMessage}</p>}
+              {confirmation}
               <button
                 type="button"
-                onClick={() => setPendingAdditionalChat(null)}
-                className="text-xs text-cloud/50 hover:text-cloud transition-colors underline cursor-pointer py-1"
+                aria-disabled={job?.cancellable === false}
+                className="mt-2 min-h-11 rounded-lg px-2 text-sm text-cloud/85 underline focus-visible:outline-2 focus-visible:outline-pink aria-disabled:opacity-60"
+                onClick={() => cancelImport(true)}
               >
-                Cancel
+                Cancel import
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </dialog>
+        )}
 
-      <SectionErrorBoundary name="Hero">
-        <Hero
-          messages={validMessages}
-          senders={senders}
-          herName={currentHerSender}
-          himName={currentHimSender}
-          rawSenders={rawSenders}
-        />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="CrossPlatformStats">
-        <CrossPlatformStats
-          messages={validMessages}
-          loadedPlatforms={loadedPlatforms}
-          onAddPlatform={() => addPlatformInputRef.current?.click()}
-        />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="Milestones">
-        <Milestones messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="CalendarHeat">
-        <CalendarHeat messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="ReelStats">
-        <ReelStats messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="MediaBreakdown">
-        <MediaBreakdown messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="ActivityHeatmap">
-        <ActivityHeatmap messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="Initiator">
-        <Initiator messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="ResponseTime">
-        <ResponseTime messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="LoveWords">
-        <LoveWords messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="KeywordSearch">
-        <KeywordSearch messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="EmojiStats">
-        <EmojiStats messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="ReactionStats">
-        <ReactionStats messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="WordCloud">
-        <div id="word-cloud">
-          <WordCloud messages={validMessages} senders={senders} />
-        </div>
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="RandomMemory">
-        <RandomMemory messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="CalloutStreak">
-        <CalloutStreak messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="LongestMessage">
-        <LongestMessage messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-      <SectionErrorBoundary name="Outro">
-        <Outro messages={validMessages} senders={senders} />
-      </SectionErrorBoundary>
-
-      {is3DOpen && (
-        <Suspense fallback={null}>
-          <Env3D
-            photos={photos}
-            message="I love you"
-            onClose={() => setIs3DOpen(false)}
-          />
-        </Suspense>
-      )}
-    </div>
+        {is3DOpen && (
+          <Suspense fallback={null}>
+            <Env3D
+              photos={photos}
+              message="I love you"
+              onClose={() => setIs3DOpen(false)}
+            />
+          </Suspense>
+        )}
+      </ResultsView>
+    </Suspense>
   );
 }
 

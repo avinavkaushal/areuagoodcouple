@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import gsap from 'gsap';
-import { formatDuration, formatSinceDate } from '../lib/stats';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js';
+import { observeDecorativeMotion } from '../lib/motion.js';
+import { formatDuration, formatSinceDate, getCalendarRange } from '../lib/stats';
 import heroWebm from '../assets/hero-bg.webm';
 import heroMp4 from '../assets/hero-bg.mp4';
 import heroPoster from '../assets/hero-bg-poster.jpg';
@@ -17,17 +19,12 @@ function splitName(name) {
   };
 }
 
-function Hero({ messages, senders, herName, himName, rawSenders }) {
+function Hero({ messages, senders, herName, himName, rawSenders, calendarRange }) {
   const lettersRef = useRef(null);
   const subRef = useRef(null);
   const videoRef = useRef(null);
 
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() => {
-    if (typeof window !== 'undefined' && window.matchMedia) {
-      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    }
-    return false;
-  });
+  const prefersReducedMotion = usePrefersReducedMotion();
 
   // Resolve input names: him on left, her on right (or input names in order)
   const name1 = String(himName || rawSenders?.[0] || (senders && senders[1]) || 'Him');
@@ -35,57 +32,40 @@ function Hero({ messages, senders, herName, himName, rawSenders }) {
   const name1Parts = splitName(name1);
   const name2Parts = splitName(name2);
 
-  const firstDate = messages?.[0]?.timestamp || messages?.[0]?.date;
-  const lastDate = messages?.[messages?.length - 1]?.timestamp || messages?.[messages?.length - 1]?.date;
+  const { firstDate, lastDate } = useMemo(
+    () => calendarRange ?? getCalendarRange(messages),
+    [calendarRange, messages]
+  );
   const duration = formatDuration(firstDate, lastDate);
   const sinceDate = formatSinceDate(firstDate);
 
-  // Subscribe to prefers-reduced-motion media query changes
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const handleChange = (e) => setPrefersReducedMotion(e.matches);
-    mq.addEventListener('change', handleChange);
-    return () => mq.removeEventListener('change', handleChange);
-  }, []);
-
-  // Ensure reliable autoplay across Safari, Chrome, and iOS
-  useEffect(() => {
-    if (prefersReducedMotion) return;
     const video = videoRef.current;
-    if (!video) return;
+    if (prefersReducedMotion || !video) return;
 
     video.muted = true;
     video.defaultMuted = true;
-
+    let shouldPlay = false;
     const playVideo = () => {
-      const promise = video.play();
-      if (promise !== undefined) {
-        promise.catch((err) => {
-          console.warn('Hero video autoplay error:', err);
-        });
-      }
+      if (shouldPlay && video.paused) video.play()?.catch(() => {});
     };
-
-    // Fallback: force looping if native `loop` doesn't restart playback
-    const restart = () => {
-      video.currentTime = 0;
-      playVideo();
-    };
-
-    playVideo();
-    video.addEventListener('loadeddata', playVideo);
+    const stopObserving = observeDecorativeMotion(video, (active) => {
+      shouldPlay = active;
+      if (active) playVideo();
+      else video.pause();
+    });
     video.addEventListener('canplay', playVideo);
-    video.addEventListener('ended', restart);
+    video.addEventListener('ended', playVideo);
 
     return () => {
-      video.removeEventListener('loadeddata', playVideo);
+      stopObserving();
       video.removeEventListener('canplay', playVideo);
-      video.removeEventListener('ended', restart);
+      video.removeEventListener('ended', playVideo);
     };
   }, [prefersReducedMotion]);
 
   useEffect(() => {
+    if (prefersReducedMotion) return;
     const ctx = gsap.context(() => {
       const letters = lettersRef.current?.querySelectorAll('.hero-anim-item');
       if (!letters || letters.length === 0) return;
@@ -103,7 +83,7 @@ function Hero({ messages, senders, herName, himName, rawSenders }) {
     });
 
     return () => ctx.revert();
-  }, [name1, name2]);
+  }, [name1, name2, prefersReducedMotion]);
 
   return (
     <section className="relative overflow-hidden isolate py-28 sm:py-36 flex flex-col justify-center px-6 sm:px-14 md:px-20 min-h-[78vh] sm:min-h-[88vh]">
@@ -119,12 +99,12 @@ function Hero({ messages, senders, herName, himName, rawSenders }) {
       ) : (
         <video
           ref={videoRef}
-          autoPlay
           muted
           loop
           playsInline
           poster={heroPoster}
-          preload="auto"
+          preload="none"
+          aria-hidden="true"
           style={{ objectPosition: '82% center', opacity: 0.85 }}
           className="absolute inset-0 w-full h-full object-cover object-right z-0 pointer-events-none"
         >
@@ -193,7 +173,7 @@ function Hero({ messages, senders, herName, himName, rawSenders }) {
             ref={subRef}
             className="glass-chip glass-refract rounded-full px-4 sm:px-5 py-2 inline-flex items-center gap-2.5 text-xs sm:text-sm font-sans text-cloud/90 font-medium shadow-md"
           >
-            <span className="w-2 h-2 rounded-full bg-pink animate-pulse shrink-0" aria-hidden="true" />
+            <span className="w-2 h-2 rounded-full bg-pink motion-safe:animate-pulse shrink-0" data-decorative-pulse aria-hidden="true" />
             <span>
               {duration}, one chat{sinceDate ? `, since ${sinceDate}` : ''}
             </span>

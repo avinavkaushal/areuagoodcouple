@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js';
 
 function easeOutExpo(t) {
   return t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
@@ -21,19 +22,14 @@ function CountUp({ value, duration = 1200, decimals, className = '', format }) {
   const numeric = typeof value === 'number' && Number.isFinite(value);
   const places = decimals ?? (numeric && !Number.isInteger(value) ? 1 : 0);
   const startedRef = useRef(false);
+  const prefersReducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     if (!numeric) return undefined;
     const el = ref.current;
     if (!el) return undefined;
 
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduce || !('IntersectionObserver' in window)) {
-      el.textContent = formatValue(value, places, format);
-      return undefined;
-    }
-
-    if (startedRef.current) {
+    if (prefersReducedMotion || startedRef.current || !('IntersectionObserver' in window)) {
       el.textContent = formatValue(value, places, format);
       return undefined;
     }
@@ -44,13 +40,9 @@ function CountUp({ value, duration = 1200, decimals, className = '', format }) {
       const tick = (now) => {
         const t = Math.min(1, (now - start) / duration);
         const cur = value * easeOutExpo(t);
-        if (ref.current) {
-          ref.current.textContent = formatValue(cur, places, format);
-        }
+        el.textContent = formatValue(cur, places, format);
         if (t < 1) {
           raf = requestAnimationFrame(tick);
-        } else if (ref.current) {
-          ref.current.textContent = formatValue(value, places, format);
         }
       };
       raf = requestAnimationFrame(tick);
@@ -72,9 +64,9 @@ function CountUp({ value, duration = 1200, decimals, className = '', format }) {
       io.disconnect();
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [value, duration, numeric, places, format]);
+  }, [value, duration, numeric, places, format, prefersReducedMotion]);
 
-  const initialText = numeric ? formatValue(0, places, format) : value;
+  const initialText = numeric ? formatValue(prefersReducedMotion ? value : 0, places, format) : value;
 
   return (
     <span ref={ref} className={`tabular-nums ${className}`}>

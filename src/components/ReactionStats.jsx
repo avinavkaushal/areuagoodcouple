@@ -1,16 +1,27 @@
 import { useMemo, useRef, useEffect } from 'react';
 import gsap from 'gsap';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { getReactionStats } from '../lib/stats';
 import CountUp from './CountUp';
 
 gsap.registerPlugin(ScrollTrigger);
 
-function ReactionStats({ messages, senders }) {
+function ReactionStats({ messages, senders, computedStats, hasInstagram: includesInstagram }) {
   const sectionRef = useRef(null);
-  const stats = useMemo(() => getReactionStats(messages, senders), [messages, senders]);
+  const stats = useMemo(
+    () => computedStats ?? getReactionStats(messages, senders),
+    [computedStats, messages, senders]
+  );
+  const hasReactions = stats.totalReactionsSent > 0;
+  const hasInstagram = useMemo(
+    () => includesInstagram ?? messages?.some((message) => message.platform === 'instagram'),
+    [includesInstagram, messages]
+  );
 
+  const prefersReducedMotion = usePrefersReducedMotion();
   useEffect(() => {
+    if (prefersReducedMotion || !hasReactions) return;
     const ctx = gsap.context(() => {
       gsap.from('.reaction-card', {
         y: 20,
@@ -28,15 +39,21 @@ function ReactionStats({ messages, senders }) {
     }, sectionRef);
 
     return () => ctx.revert();
-  }, []);
+  }, [hasReactions, prefersReducedMotion]);
 
-  if (!stats || stats.totalReactionsSent === 0) {
-    return null;
+  if (!hasReactions) {
+    return hasInstagram ? (
+      <section id="reactions" className="px-6 sm:px-14 md:px-20 py-12">
+        <p className="max-w-4xl mx-auto text-cloud/70 font-sans">No reactions recorded</p>
+      </section>
+    ) : null;
   }
 
-  const [p1 = 'Her', p2 = 'Him'] = senders || ['Her', 'Him'];
+  const [p1, p2] = stats.senders;
   const p1Rate = stats.reactionRates[p1];
   const p2Rate = stats.reactionRates[p2];
+  const rateLeaders = stats.reactionRates.leaders;
+  const [rateLeader] = rateLeaders;
 
   return (
     <section
@@ -50,11 +67,13 @@ function ReactionStats({ messages, senders }) {
         </p>
 
         <h2 data-reveal="2" className="font-serif text-cloud text-3xl sm:text-5xl leading-tight font-semibold mb-8 sm:mb-12">
-          {stats.reactionRates.leader}&apos;s messages get reacted to{' '}
-          <span className="text-pink">
-            <CountUp value={stats.reactionRates[stats.reactionRates.leader].rate} />%
-          </span>{' '}
-          of the time.
+          {rateLeader ? (
+            <>
+              {rateLeaders.length === 2 ? `${rateLeaders.join(' and ')} each get reactions on ` : `${rateLeader} gets reactions on `}
+              <span className="text-pink"><CountUp value={stats.reactionRates[rateLeader].rate} />%</span>{' '}
+              of their messages.
+            </>
+          ) : 'No messages received a reaction from the other person'}
         </h2>
 
         {/* Total Reactions Sent: Split Bar */}
@@ -194,7 +213,7 @@ function ReactionStats({ messages, senders }) {
                 <div>
                   <span className="text-xs text-cloud/60 font-sans">{p1} Reacts In:</span>
                   <div className="font-serif text-2xl sm:text-3xl font-semibold text-pink mt-1">
-                    {stats.timing[p1].formattedAvg || '—'}
+                    {stats.timing[p1].formattedAvg || 'No reaction timing samples'}
                   </div>
                   {stats.timing[p1].formattedFastest && (
                     <span className="text-[11px] text-cloud/50 font-sans block mt-1">
@@ -205,7 +224,7 @@ function ReactionStats({ messages, senders }) {
                 <div>
                   <span className="text-xs text-cloud/60 font-sans">{p2} Reacts In:</span>
                   <div className="font-serif text-2xl sm:text-3xl font-semibold text-blush mt-1">
-                    {stats.timing[p2].formattedAvg || '—'}
+                    {stats.timing[p2].formattedAvg || 'No reaction timing samples'}
                   </div>
                   {stats.timing[p2].formattedFastest && (
                     <span className="text-[11px] text-cloud/50 font-sans block mt-1">

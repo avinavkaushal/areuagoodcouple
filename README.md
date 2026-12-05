@@ -4,7 +4,7 @@
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-areuagoodcouple.vercel.app-ff85bb?style=for-the-badge&logo=vercel&logoColor=white)](https://areuagoodcouple.vercel.app)
 
-**areuagoodcouple** is a privacy-first chat analyzer and interactive visual story built for couples and close friends. Supporting **WhatsApp** (`.txt`), **Telegram** (`result.json`), and **Instagram DM** (`message_*.json`) exports, simply drop your chat export files, map participant handles to **Her & Him**, and the app instantly transforms months or years of messages into a fluid, animated experience filled with milestones, heatmaps, response patterns, and cherished memories.
+**areuagoodcouple** turns two-person **WhatsApp**, **Telegram**, and **Instagram DM** exports into a scrolling story with milestones, heatmaps, estimated reply times, and memories. Choose your export files, review the import, and assign the two participants to **Her** and **Him**.
 
 You can even upload multiple platforms together or link platforms seamlessly into a **Cross-Platform Unified Story**!
 
@@ -17,18 +17,17 @@ Experience the app live in your browser:
 
 ---
 
-## 🔒 100% Private & In-Browser
+## 🔒 Chat data and storage
 
-Your messages never leave your device.
-- **Zero Server Uploads**: No database, no backend server, and no cloud storage.
-- **Client-Side Parsing**: All file parsing, UTF-8 mojibake repair, regex tokenization, JSON parsing, and analytics occur purely inside your browser.
-- **Web Worker Acceleration**: Searching and heavy computations run in background threads to keep the UI silky smooth at 60 FPS.
+- Chat exports and analyzed messages stay in browser memory. Refreshing clears your chat. If you choose to remember names, we save those mappings in this browser until you forget them. You can clear them from Settings or the landing FAQ.
+- A Web Worker reads and parses exports, computes story statistics, searches keywords, and selects random memories. If the worker cannot start, the same analyzer runs on the browser’s main thread. The page renders the results.
+- The page makes requests to Google Fonts for typography. Those requests contain no chat content or participant mappings. System fonts cover the interface when Google Fonts is unavailable.
 
 ---
 
 ## ✨ Features & Highlights
 
-- **💬 Triple-Platform Support**: Auto-detects and seamlessly parses **WhatsApp** (`.txt`), **Telegram Desktop** (`result.json`), and **Instagram DM** (`message_*.json`) exports.
+- **💬 Triple-Platform Support**: Auto-detects **WhatsApp** (`.txt`), **Telegram Desktop** (JSON), and **Instagram DM** (`message_*.json`) exports.
 - **🌐 Cross-Platform Unification**: Combine WhatsApp, Telegram, and Instagram conversations into one cohesive relationship history. Features platform presence distributions, platform migration timelines, and liquid glass switchers.
 - **🎞️ Instagram Reels Exchange**: Track reel volume, identify who sends the most reels, calculate reel ping-pong alternation streaks, and discover your peak reel-sharing months.
 - **📸 Rich Media Breakdown**: Granular visual breakdown of photos, videos, reel shares, and story replies sent by each person.
@@ -37,11 +36,11 @@ Your messages never leave your device.
 - **🎬 Cinematic Dark Atmosphere**: Ambient looping glow background video, frosted glass cards, and fluid GSAP scroll-triggered animations.
 - **📈 Milestones & Big Numbers**: Total messages exchanged, words typed, average daily pace, longest consecutive days talking, and your single busiest chat day.
 - **📅 Liquid Glass Calendar Heatmap**: GitHub-style year-long contribution grid with active liquid glass platform filtering (All, WhatsApp, Instagram, Telegram).
-- **⚡ The Waiting Game**: Calculates average reply latency for both participants and surfaces the longest recorded wait before replying.
+- **⚡ Estimated Reply Times**: Measures turns within each platform and shows the longest sampled wait and averages for both participants.
 - **🌅 Morning & Night Streaks**: Discovers who says "Good morning" and "Good night" first and tracks consecutive streak records.
 - **💖 Terms of Endearment**: An affectionate leaderboard tracking pet names, sweet words, and love terms over time.
 - **🕐 24/7 Activity Heatmap**: Hour-by-hour punchcard visualizing your loudest chat hours across Monday through Sunday.
-- **🔍 Word Frequency & Timeline**: Type any word to see how many times it was spoken along with an occurrence timeline.
+- **🔍 Keyword Search**: See occurrences, the number of matching messages, and the median gap between those messages. Enter spelling variants as a comma-separated list.
 - **☺ Emoji Split**: Side-by-side comparison of your top go-to emojis.
 - **☁️ Word Cloud**: Visual cloud of your most frequently typed words.
 - **🎲 Random Memory Bookmark**: Click to roll the dice and freeze frame into an authentic historical chat exchange.
@@ -51,6 +50,8 @@ Your messages never leave your device.
 ---
 
 ## 📱 How to Export Your Chat
+
+You can select exports from multiple platforms together on the upload page, including multiple Instagram JSON pages from the same conversation. Imports must resolve to two participants per platform after exclusions. The confirmation screen shows the analysis timezone, any WhatsApp date-order override and excluded rows, and the selected Telegram conversation. Review these before confirming. From a story, you can link or replace one platform at a time.
 
 ### WhatsApp (.txt)
 1. Open WhatsApp on your phone (iOS or Android).
@@ -66,6 +67,8 @@ Your messages never leave your device.
 3. Click the top-right menu **(⋮)** → **Export chat history**.
 4. Set the format to **Machine-readable JSON** (uncheck media for a fast export).
 5. Export and drop the resulting `result.json` onto the upload zone!
+
+You can also use a Telegram Desktop account export in JSON format. If it contains multiple personal chats, the app lets you choose one and preselects the largest.
 
 ### Instagram (.json)
 1. Go to **Instagram Settings** (on mobile or web) → **Accounts Center**.
@@ -88,20 +91,20 @@ Your messages never leave your device.
 - **Framework**: [React 19](https://react.dev/) + [Vite 8](https://vitejs.dev/)
 - **Styling**: [Tailwind CSS v4](https://tailwindcss.com/)
 - **Animations**: [GSAP 3](https://greensock.com/gsap/) with [ScrollTrigger](https://greensock.com/scrolltrigger/)
-- **Processing**: Native Web Workers (`searchWorker.js`)
-- **Typography**: [Fraunces](https://fonts.google.com/specimen/Fraunces) (Serif) & [Manrope](https://fonts.google.com/specimen/Manrope) (Sans)
+- **Processing**: The analyzer entry point is [`src/lib/analyzerWorker.js`](src/lib/analyzerWorker.js), backed by the same session module used by the main-thread fallback.
+- **Typography**: Fraunces, Manrope, Silkscreen, and Noto Sans Kannada, loaded through Google Fonts.
 - **Deployment**: [Vercel](https://vercel.com)
 
 ---
 
 ## 🚀 Local Development
 
-Clone the repository and install dependencies:
+Use Node.js 24 LTS with npm. Clone the repository and install the locked dependencies.
 
 ```bash
 git clone https://github.com/avinavkaushal/areuagoodcouple.git
 cd areuagoodcouple
-npm install
+npm ci
 ```
 
 Start the Vite development server:
@@ -116,17 +119,30 @@ Run unit tests:
 npm test
 ```
 
-Run linter:
+Run the analyzer lint gate. It covers the app, the café launch boundary, and the browser regression script. It treats warnings as failures.
 
 ```bash
-npm run lint
+npm run lint:analyzer
 ```
 
-Build for production:
+`npm run lint` scans the entire repository, including the 3D scene and standalone developer scripts, which have existing lint errors.
+
+Run the browser regressions using a current local Chrome or Chromium installation. The script builds the app, serves it on loopback, and uses synthetic exports. Set `CHROME_BIN` if the executable is in a custom location.
+
+```bash
+npm run test:browser
+```
+
+Build and preview locally.
 
 ```bash
 npm run build
+npm run preview
 ```
+
+## Deployment
+
+Deploy the repository with Vercel’s Vite preset. The build command is `npm run build` and the output directory is `dist`. The app and its analyzer worker are served as static assets. This checkout requires no application environment variables or server functions. [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite)
 
 ---
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkAmbientBarrier } from '../src/lib/interactions.js';
+import { checkAmbientBarrier, installInteractions } from '../src/lib/interactions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -178,4 +178,162 @@ describe('Ambient Light Blobs Scroll-Triggered Fade-In', () => {
     const scrolledWin = { innerHeight: 800, scrollY: 350 };
     assert.equal(checkAmbientBarrier(scrolledWin, scrolledDoc), true, 'Landing scrolled should show blobs');
   });
+});
+
+function createMotionEnvironment() {
+  const mutations = new Set();
+  let intersection;
+  let nextFrameId = 0;
+  const frames = new Map();
+  const preference = Object.assign(new EventTarget(), { matches: false });
+  const win = Object.assign(new EventTarget(), {
+    innerHeight: 800,
+    scrollY: 400,
+    matchMedia: () => preference,
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe() { mutations.add(this.callback); }
+      disconnect() { mutations.delete(this.callback); }
+    },
+    IntersectionObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe() { intersection = this.callback; }
+      disconnect() { if (intersection === this.callback) intersection = undefined; }
+    },
+    requestAnimationFrame: (callback) => {
+      const id = ++nextFrameId;
+      frames.set(id, callback);
+      return id;
+    },
+    cancelAnimationFrame: (id) => frames.delete(id),
+  });
+  const createClasses = () => {
+    const values = new Set();
+    return {
+      add: (name) => values.add(name),
+      remove: (name) => values.delete(name),
+      contains: (name) => values.has(name),
+      toggle: (name, enabled) => enabled ? values.add(name) : values.delete(name),
+    };
+  };
+  const createAmbient = () => {
+    const properties = new Map();
+    return {
+      classList: createClasses(),
+      style: {
+        getPropertyValue: (key) => properties.get(key),
+        setProperty: (key, value) => properties.set(key, value),
+        removeProperty: (key) => properties.delete(key),
+      },
+    };
+  };
+  const doc = Object.assign(new EventTarget(), {
+    defaultView: win,
+    hidden: false,
+    body: {},
+    documentElement: { scrollHeight: 2800, classList: createClasses() },
+    getElementById: () => null,
+    querySelectorAll: () => [],
+    querySelector: () => doc.ambient,
+    ambient: createAmbient(),
+  });
+
+  return {
+    win,
+    doc,
+    frames,
+    replaceAmbient() {
+      doc.ambient = createAmbient();
+      mutations.forEach((callback) => callback([]));
+      return doc.ambient;
+    },
+    setHidden(hidden) {
+      doc.hidden = hidden;
+      doc.dispatchEvent(new Event('visibilitychange'));
+    },
+    setReducedMotion(matches) {
+      preference.matches = matches;
+      preference.dispatchEvent(new Event('change'));
+    },
+    setIntersecting(isIntersecting) {
+      intersection?.([{ isIntersecting }]);
+    },
+    flushFrame() {
+      const pending = [...frames.values()];
+      frames.clear();
+      pending.forEach((callback) => callback());
+    },
+  };
+}
+
+test('ambient parallax updates the replacement element after a view switch', () => {
+  const env = createMotionEnvironment();
+  const cleanup = installInteractions(env.win, env.doc);
+  const previous = env.doc.ambient;
+  assert.equal(previous.style.getPropertyValue('--scroll'), '0.2000');
+
+  env.win.scrollY = 800;
+  const next = env.replaceAmbient();
+  env.flushFrame();
+  assert.equal(previous.style.getPropertyValue('--scroll'), '0.2000');
+  assert.equal(next.style.getPropertyValue('--scroll'), '0.4000');
+  assert.equal(next.classList.contains('is-visible'), true);
+  cleanup();
+});
+
+test('ambient work stops in a hidden document and refreshes when it becomes visible', () => {
+  const env = createMotionEnvironment();
+  const cleanup = installInteractions(env.win, env.doc);
+  env.win.dispatchEvent(new Event('scroll'));
+  assert.equal(env.frames.size, 1);
+  env.setHidden(true);
+  assert.equal(env.frames.size, 0);
+  assert.equal(env.doc.documentElement.classList.contains('motion-page-hidden'), true);
+
+  env.win.scrollY = 800;
+  env.win.dispatchEvent(new Event('scroll'));
+  assert.equal(env.frames.size, 0);
+  env.setHidden(false);
+  env.flushFrame();
+  assert.equal(env.doc.documentElement.classList.contains('motion-page-hidden'), false);
+  assert.equal(env.doc.ambient.style.getPropertyValue('--scroll'), '0.4000');
+  cleanup();
+  env.win.dispatchEvent(new Event('scroll'));
+  assert.equal(env.frames.size, 0);
+});
+
+test('changing the system motion preference removes parallax and scroll reveal', () => {
+  const env = createMotionEnvironment();
+  const cleanup = installInteractions(env.win, env.doc);
+  assert.equal(env.doc.documentElement.classList.contains('reveal-ready'), true);
+  env.setReducedMotion(true);
+  env.flushFrame();
+  assert.equal(env.doc.documentElement.classList.contains('reveal-ready'), false);
+  assert.equal(env.doc.ambient.style.getPropertyValue('--scroll'), undefined);
+  assert.equal(env.doc.ambient.classList.contains('is-visible'), true);
+
+  env.setReducedMotion(false);
+  env.flushFrame();
+  assert.equal(env.doc.documentElement.classList.contains('reveal-ready'), true);
+  assert.equal(env.doc.ambient.style.getPropertyValue('--scroll'), '0.2000');
+  cleanup();
+  env.setReducedMotion(true);
+  assert.equal(env.frames.size, 0);
+});
+
+test('decorative playback runs only while its element is on screen in a visible document', async () => {
+  const { observeDecorativeMotion } = await import('../src/lib/motion.js');
+  const env = createMotionEnvironment();
+  const playback = [];
+  const cleanup = observeDecorativeMotion({ ownerDocument: env.doc }, (active) => playback.push(active));
+  assert.deepEqual(playback, []);
+
+  env.setIntersecting(true);
+  env.setHidden(true);
+  env.setIntersecting(false);
+  env.setHidden(false);
+  env.setIntersecting(true);
+  cleanup();
+  env.setIntersecting(true);
+  assert.deepEqual(playback, [true, false, true, false]);
 });

@@ -102,7 +102,7 @@ describe('Landing Screen Content & Constants', () => {
     assert.strictEqual(FAQ_ITEMS[2].question, 'Do you store anything?');
     assert.strictEqual(
       FAQ_ITEMS[2].answer,
-      'No. There are no accounts, no database, no cookies for tracking. Refresh or close the tab and everything is gone.'
+      'Refreshing clears your chat. If you choose to remember names, we save those mappings in this browser until you forget them.'
     );
 
     assert.strictEqual(

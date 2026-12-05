@@ -1,34 +1,66 @@
-const STORAGE_KEY = 'couple_nickname_config';
+const STORAGE_KEY = 'couple_nickname_config_v2';
+const LEGACY_STORAGE_KEY = 'couple_nickname_config';
 
 /**
- * Get stored nickname configuration from localStorage
- * @returns {{ mapping: Record<string, 'Her' | 'Him'> }}
+ * Read only the opt-in, platform-scoped records.
  */
-export function getStoredNicknameConfig() {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return { mapping: {} };
-  }
+export function getStoredNicknameConfig(storage) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { mapping: {} };
-    const parsed = JSON.parse(raw);
-    return { mapping: parsed.mapping || {} };
+    const raw = (storage ?? globalThis.localStorage)?.getItem(STORAGE_KEY);
+    const records = raw ? JSON.parse(raw) : null;
+    return records && typeof records === 'object' && !Array.isArray(records) ? records : {};
   } catch {
-    return { mapping: {} };
+    return {};
   }
 }
 
 /**
- * Save nickname configuration to localStorage
- * @param {{ mapping: Record<string, 'Her' | 'Him'> }} config
+ * Write only after the user opts in, or updates an already remembered pair.
  */
-export function saveStoredNicknameConfig(config) {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+export function saveStoredNicknameConfig(records, storage) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
-  } catch (err) {
-    console.warn('Failed to save nickname config to localStorage', err);
+    (storage ?? globalThis.localStorage).setItem(STORAGE_KEY, JSON.stringify(records));
+    return true;
+  } catch {
+    return false;
   }
+}
+
+export function forgetStoredNicknameConfig(storage) {
+  try {
+    const target = storage ?? globalThis.localStorage;
+    target.removeItem(STORAGE_KEY);
+    target.removeItem(LEGACY_STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function chatIdentity({ platform, rawSenders = [], participantIds = {} }) {
+  if (rawSenders.length !== 2 || rawSenders[0] === rawSenders[1]) return null;
+  const identities = rawSenders.map((name) => {
+    const id = Object.hasOwn(participantIds, name) ? participantIds[name] : undefined;
+    return id ? `id:${id}` : `name:${name}`;
+  });
+  if (identities[0] === identities[1]) return null;
+  return { identities, key: JSON.stringify([platform, ...identities.slice().sort()]) };
+}
+
+export function getChatMapping(records, chat) {
+  const identity = chatIdentity(chat);
+  if (!identity) return null;
+  const index = identity.identities.indexOf(records[identity.key]);
+  if (index === -1) return null;
+  return { [chat.rawSenders[index]]: 'Her', [chat.rawSenders[1 - index]]: 'Him' };
+}
+
+export function rememberChatMapping(records, chat, her, him) {
+  const identity = chatIdentity(chat);
+  if (!identity || her === him || !chat.rawSenders.includes(her) || !chat.rawSenders.includes(him)) {
+    throw new Error('Assign Her and Him to two different participants before confirming.');
+  }
+  return { ...records, [identity.key]: identity.identities[chat.rawSenders.indexOf(her)] };
 }
 
 /**
@@ -41,9 +73,9 @@ export function saveStoredNicknameConfig(config) {
  */
 const hasWord = (s, w) => new RegExp(`(^|[^a-z])${w}([^a-z]|$)`, 'i').test(s);
 
-export function resolveSenderMapping(rawSenders = [], storedConfig = getStoredNicknameConfig()) {
+export function resolveSenderMapping(rawSenders = [], storedConfig = {}) {
   const [s1 = 'Her', s2 = 'Him'] = rawSenders;
-  const storedMapping = storedConfig?.mapping || {};
+  const storedMapping = storedConfig?.mapping || Object.create(null);
 
   // If both senders already have valid mappings in stored config
   if (
@@ -157,31 +189,32 @@ export function resolveSenderMapping(rawSenders = [], storedConfig = getStoredNi
  * @param {{ her: string, him: string, prevHer?: string }} choice
  * @returns {{ perPlatform: Record<string, Record<string, string>>, combined: Record<string, string> }}
  */
-export function buildSettingsMappings(loadedPlatforms = {}, { her, him, prevHer } = {}) {
+export function buildSettingsMappings(loadedPlatforms = {}, { her, him, prevHer, activePlatform } = {}) {
   const swapped = Boolean(prevHer) && prevHer !== her;
   const perPlatform = {};
   const combined = {};
 
   for (const [key, entry] of Object.entries(loadedPlatforms || {})) {
     const raws = entry?.rawSenders || [];
-    let map = {};
+    let map;
 
-    if (her && him && her !== him && raws.includes(her) && raws.includes(him)) {
+    if ((!activePlatform || key === activePlatform) && her && him && her !== him && raws.includes(her) && raws.includes(him)) {
       map = { [her]: 'Her', [him]: 'Him' };
     } else {
-      const labels = {};
-      for (const m of entry?.messages || []) {
-        const raw = m._rawSender || m.sender;
-        if (raws.includes(raw) && labels[raw] === undefined && (m.sender === 'Her' || m.sender === 'Him')) {
-          labels[raw] = m.sender;
-          if (Object.keys(labels).length === raws.length) break;
+      const labels = Object.assign(Object.create(null), entry?.mapping);
+      if (!entry?.mapping) {
+        for (const m of entry?.messages || []) {
+          const raw = m._rawSender || m.sender;
+          if (raws.includes(raw) && labels[raw] === undefined && (m.sender === 'Her' || m.sender === 'Him')) {
+            labels[raw] = m.sender;
+            if (Object.keys(labels).length === raws.length) break;
+          }
         }
       }
-      for (const raw of raws) {
-        const cur = labels[raw];
-        if (!cur) continue;
-        map[raw] = swapped ? (cur === 'Her' ? 'Him' : 'Her') : cur;
-      }
+      map = Object.fromEntries(raws.filter((raw) => labels[raw]).map((raw) => {
+        const current = labels[raw];
+        return [raw, swapped ? (current === 'Her' ? 'Him' : 'Her') : current];
+      }));
     }
 
     perPlatform[key] = map;

@@ -148,14 +148,13 @@ describe('Apple-Style Draggable Pill QuickNav', () => {
         quickNavCode.includes('width: targetMeta.width'),
       'Must animate width to target item width on snap'
     );
-    // Programmatic scroll lock with scrollend and fallback timeout
     assert.ok(
-      quickNavCode.includes('scrollend'),
-      'Must listen for scrollend event to release programmatic scroll lock'
+      quickNavCode.includes('requestAnimationFrame(tick)'),
+      'Must keep the scroll lock until the page settles'
     );
     assert.ok(
-      quickNavCode.includes('scrollTimeoutRef'),
-      'Must have fallback timeout for scroll lock'
+      quickNavCode.includes("ScrollTrigger.removeEventListener('refresh', resumeAfterRefresh)"),
+      'Must stop resuming the jump when the scroll lock ends'
     );
   });
 

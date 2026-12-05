@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { getWordCloudData } from '../lib/stats';
 
-function WordCloud({ messages }) {
-  const words = getWordCloudData(messages);
+function WordCloud({ messages, computedWords }) {
+  const words = useMemo(() => computedWords ?? getWordCloudData(messages), [computedWords, messages]);
   const max = words.length > 0 ? Math.max(...words.map((w) => w.value)) : 1;
   const min = words.length > 0 ? Math.min(...words.map((w) => w.value)) : 0;
 

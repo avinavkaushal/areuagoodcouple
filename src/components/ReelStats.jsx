@@ -1,16 +1,27 @@
 import { useMemo, useRef, useEffect } from 'react';
 import gsap from 'gsap';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { getReelStats } from '../lib/stats';
 import CountUp from './CountUp';
 
 gsap.registerPlugin(ScrollTrigger);
 
-function ReelStats({ messages, senders }) {
+function ReelStats({ messages, senders, computedStats, hasInstagram: includesInstagram }) {
   const sectionRef = useRef(null);
-  const stats = useMemo(() => getReelStats(messages, senders), [messages, senders]);
+  const stats = useMemo(
+    () => computedStats ?? getReelStats(messages, senders),
+    [computedStats, messages, senders]
+  );
+  const hasReels = stats.totalReels > 0;
+  const hasInstagram = useMemo(
+    () => includesInstagram ?? messages?.some((message) => message.platform === 'instagram'),
+    [includesInstagram, messages]
+  );
 
+  const prefersReducedMotion = usePrefersReducedMotion();
   useEffect(() => {
+    if (prefersReducedMotion || !hasReels) return;
     const ctx = gsap.context(() => {
       gsap.from('.reel-card', {
         y: 20,
@@ -28,10 +39,14 @@ function ReelStats({ messages, senders }) {
     }, sectionRef);
 
     return () => ctx.revert();
-  }, []);
+  }, [hasReels, prefersReducedMotion]);
 
-  if (!stats || stats.totalReels === 0) {
-    return null;
+  if (!hasReels) {
+    return hasInstagram ? (
+      <section id="reels" className="px-6 sm:px-14 md:px-20 py-12">
+        <p className="max-w-4xl mx-auto text-cloud/70 font-sans">No reels shared</p>
+      </section>
+    ) : null;
   }
 
   const leaderPct = stats.leader === stats.p1.name ? stats.p1.pct : stats.p2.pct;
@@ -49,7 +64,11 @@ function ReelStats({ messages, senders }) {
         </p>
 
         <h2 data-reveal="2" className="font-serif text-cloud text-3xl sm:text-5xl leading-tight font-semibold mb-8 sm:mb-12">
-          {stats.leader} sent the most reels &mdash; <span className="text-pink"><CountUp value={leaderCount} /></span> ({leaderPct}%).
+          {stats.leaders.length === 2 ? (
+            <>{stats.leaders.join(' and ')} tied with <span className="text-pink"><CountUp value={leaderCount} /></span> {leaderCount === 1 ? 'reel' : 'reels'} each.</>
+          ) : (
+            <>{stats.leader} sent the most reels &mdash; <span className="text-pink"><CountUp value={leaderCount} /></span> ({leaderPct}%).</>
+          )}
         </h2>
 
         {/* Proportional Split Bar */}
@@ -115,20 +134,19 @@ function ReelStats({ messages, senders }) {
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full glass-chip text-pink text-xs font-semibold mb-3">
                 <span>Peak Reel Period</span>
               </div>
-              <p className="font-sans text-cloud/60 text-xs font-medium">Most active month for reels</p>
+              <p className="font-sans text-cloud/60 text-xs font-medium">{stats.busiestMonth.labels.length > 1 ? 'Tied peak months for reels' : 'Most active month for reels'}</p>
               <div className="font-serif font-semibold text-pink text-3xl sm:text-4xl my-2.5">
-                {stats.busiestMonth ? stats.busiestMonth.label : '—'}
+                {stats.busiestMonth.labels.join(' · ')}
               </div>
             </div>
-            {stats.busiestMonth && (
-              <p className="font-sans text-cloud/60 text-xs mt-2 pt-3 border-t border-glass-divider">
-                <strong className="text-cloud font-semibold">
-                  {stats.busiestMonth.count.toLocaleString()} reels
-                </strong>{' '}
-                shared in this month
-                {stats.busiestDay && ` · peak day: ${stats.busiestDay.label} (${stats.busiestDay.count})`}
-              </p>
-            )}
+            <p className="font-sans text-cloud/60 text-xs mt-2 pt-3 border-t border-glass-divider">
+              <strong className="text-cloud font-semibold">{stats.busiestMonth.count.toLocaleString()}</strong>{' '}
+              {stats.busiestMonth.count === 1 ? 'reel per peak month' : 'reels per peak month'}
+            </p>
+            <p className="font-sans text-cloud/60 text-xs mt-2">
+              {stats.busiestDay.count.toLocaleString()} {stats.busiestDay.count === 1 ? 'reel' : 'reels'} on{' '}
+              <strong className="text-cloud font-semibold">{stats.busiestDay.labels.join(' · ')}</strong>
+            </p>
           </div>
         </div>
       </div>

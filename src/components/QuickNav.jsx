@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useLayoutEffect, useCallback } from 'react';
 import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { trapDialogTab, useModalDialog } from '../hooks/useModalDialog.js';
 
 const NAV_ITEMS = [
   { id: 'unified', label: 'Unified', icon: '🌐' },
@@ -43,7 +45,7 @@ function getScaleXCap(width) {
   return 1 + (MAX_SIDE_GROW * 2) / Math.max(width, 1);
 }
 
-function QuickNav({ messages, onOpenSettings }) {
+function QuickNav({ messages, flags, hasMemory, onOpenSettings }) {
   const [activeId, setActiveId] = useState('milestones');
   const [highlightedId, setHighlightedId] = useState('milestones');
   const [compact, setCompact] = useState(false);
@@ -51,6 +53,9 @@ function QuickNav({ messages, onOpenSettings }) {
   const [isMenuClosing, setIsMenuClosing] = useState(false);
   const closeMenuTimeoutRef = useRef(null);
   const menuSheetRef = useRef(null);
+  const menuOpener = useRef(null);
+  const menuDialog = useModalDialog(isMenuOpen, menuOpener);
+  const navRootRef = useRef(null);
   const menuDragRef = useRef({
     isDragging: false,
     startY: 0,
@@ -61,50 +66,52 @@ function QuickNav({ messages, onOpenSettings }) {
     pointerId: null,
   });
 
-  const openMenu = useCallback(() => {
+  const openMenu = (event) => {
+    menuOpener.current = event.currentTarget;
     if (closeMenuTimeoutRef.current) {
       clearTimeout(closeMenuTimeoutRef.current);
       closeMenuTimeoutRef.current = null;
     }
     setIsMenuClosing(false);
     setIsMenuOpen(true);
-  }, []);
+  };
 
-  const closeMenu = useCallback((onClosed) => {
+  const closeMenu = useCallback(() => {
     if (isMenuClosing || !isMenuOpen) return;
-    setIsMenuClosing(true);
-    if (closeMenuTimeoutRef.current) {
-      clearTimeout(closeMenuTimeoutRef.current);
+    if (isReducedMotion()) {
+      setIsMenuOpen(false);
+      return;
     }
+    setIsMenuClosing(true);
     closeMenuTimeoutRef.current = setTimeout(() => {
       setIsMenuOpen(false);
       setIsMenuClosing(false);
       closeMenuTimeoutRef.current = null;
-      if (typeof onClosed === 'function') {
-        onClosed();
-      }
     }, 240);
   }, [isMenuClosing, isMenuOpen]);
 
   useEffect(() => {
-    return () => {
-      if (closeMenuTimeoutRef.current) {
-        clearTimeout(closeMenuTimeoutRef.current);
-      }
-    };
+    return () => clearTimeout(closeMenuTimeoutRef.current);
   }, []);
 
   useEffect(() => {
     if (!isMenuOpen) return;
-    if (menuSheetRef.current) {
-      gsap.set(menuSheetRef.current, { y: 0, opacity: 1 });
-    }
-    const handleEscape = (e) => {
-      if (e.key === 'Escape') closeMenu();
+    const sheet = menuSheetRef.current;
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const closeAtDesktop = () => {
+      if (!desktop.matches) return;
+      clearTimeout(closeMenuTimeoutRef.current);
+      menuDragRef.current.isDragging = false;
+      setIsMenuClosing(false);
+      setIsMenuOpen(false);
+      requestAnimationFrame(() => navRootRef.current?.querySelector('[aria-current]')?.focus({ preventScroll: true }));
     };
-    window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
-  }, [isMenuOpen, closeMenu]);
+    desktop.addEventListener('change', closeAtDesktop);
+    return () => {
+      desktop.removeEventListener('change', closeAtDesktop);
+      gsap.killTweensOf(sheet);
+    };
+  }, [isMenuOpen]);
 
   const handleMenuPointerDown = (e) => {
     if (e.button !== undefined && e.button !== 0) return;
@@ -171,6 +178,10 @@ function QuickNav({ messages, onOpenSettings }) {
       drag.currentY > 75 || (drag.currentY > 25 && drag.velocityY > 400);
 
     if (shouldDismiss) {
+      if (isReducedMotion()) {
+        closeMenu();
+        return;
+      }
       const sheetHeight = sheet.offsetHeight || 320;
       setIsMenuClosing(true);
       gsap.to(sheet, {
@@ -187,7 +198,7 @@ function QuickNav({ messages, onOpenSettings }) {
     } else {
       gsap.to(sheet, {
         y: 0,
-        duration: 0.35,
+        duration: isReducedMotion() ? 0 : 0.35,
         ease: 'power3.out',
       });
     }
@@ -207,13 +218,12 @@ function QuickNav({ messages, onOpenSettings }) {
     if (menuSheetRef.current) {
       gsap.to(menuSheetRef.current, {
         y: 0,
-        duration: 0.3,
+        duration: isReducedMotion() ? 0 : 0.3,
         ease: 'power3.out',
       });
     }
   };
 
-  const navRootRef = useRef(null);
   const navContainerRef = useRef(null);
   const pillRef = useRef(null);
   const itemRefs = useRef({});
@@ -234,10 +244,9 @@ function QuickNav({ messages, onOpenSettings }) {
   // isProgrammaticScrolling: true while page auto-scrolls after click/snap.
   // holdTargetRef: after scroll settles, spy stays quiet until user scrolls on their own.
   const isProgrammaticScrolling = useRef(false);
-  const scrollTimeoutRef = useRef(null);
+  const cancelScrollRef = useRef(null);
   const holdTargetRef = useRef(null);
   const holdYRef = useRef(0);
-  const lockRafRef = useRef(0);
 
   const dragStateRef = useRef({
     isDragging: false,
@@ -257,9 +266,9 @@ function QuickNav({ messages, onOpenSettings }) {
 
   // Filter NAV_ITEMS so features without data don't clutter nav
   const navItems = useMemo(() => {
-    const hasReels = (messages || []).some((m) => m?.type === 'reel_share');
+    const hasReels = flags?.hasReels ?? messages?.some((m) => m?.type === 'reel_share');
 
-    const hasMedia = (messages || []).some(
+    const hasMedia = flags?.hasMedia ?? messages?.some(
       (m) =>
         m?.type === 'photo' ||
         m?.type === 'video' ||
@@ -268,7 +277,7 @@ function QuickNav({ messages, onOpenSettings }) {
         (Array.isArray(m?.meta?.videos) && m.meta.videos.length > 0)
     );
 
-    const hasReactions = (messages || []).some(
+    const hasReactions = flags?.hasReactions ?? messages?.some(
       (m) =>
         (m?.reactions && m.reactions.length > 0) ||
         (m?.meta?.reactions && m.meta.reactions.length > 0)
@@ -278,9 +287,10 @@ function QuickNav({ messages, onOpenSettings }) {
       if (item.id === 'reels' && !hasReels) return false;
       if (item.id === 'media-breakdown' && !hasMedia) return false;
       if (item.id === 'reactions' && !hasReactions) return false;
+      if (item.id === 'memories' && hasMemory === false) return false;
       return true;
     });
-  }, [messages]);
+  }, [flags, hasMemory, messages]);
 
   // Keep rail scrolled so active pill is visible
   const ensurePillVisibleInRail = useCallback((itemMeta, behavior = 'smooth') => {
@@ -375,10 +385,8 @@ function QuickNav({ messages, onOpenSettings }) {
   // ---- Scroll lock helpers -------------------------------------------------
 
   const cancelLock = useCallback(() => {
-    if (lockRafRef.current) {
-      cancelAnimationFrame(lockRafRef.current);
-      lockRafRef.current = 0;
-    }
+    cancelScrollRef.current?.();
+    cancelScrollRef.current = null;
     isProgrammaticScrolling.current = false;
   }, []);
 
@@ -397,6 +405,19 @@ function QuickNav({ messages, onOpenSettings }) {
       const start = performance.now();
       let lastY = window.scrollY;
       let stableSince = start;
+      let lockFrame = 0;
+      let refreshFrame = 0;
+
+      const jump = () => el.scrollIntoView({ behavior: isReducedMotion() ? 'instant' : 'smooth', block: 'start' });
+      const resumeAfterRefresh = () => {
+        // ScrollTrigger temporarily moves the viewport while measuring, cancelling native smooth scrolling.
+        cancelAnimationFrame(refreshFrame);
+        refreshFrame = requestAnimationFrame(() => {
+          refreshFrame = 0;
+          stableSince = performance.now();
+          jump();
+        });
+      };
 
       const tick = (now) => {
         const y = window.scrollY;
@@ -404,32 +425,23 @@ function QuickNav({ messages, onOpenSettings }) {
           lastY = y;
           stableSince = now;
         }
-        const settled = now - start > 80 && now - stableSince > 160;
+        const settled = !refreshFrame && now - stableSince > 160;
         if (settled || now - start > 4000) {
-          lockRafRef.current = 0;
           holdYRef.current = window.scrollY;
           // Spy stays off until user scrolls on their own (see spy effect)
-          isProgrammaticScrolling.current = false;
+          cancelLock();
           return;
         }
-        lockRafRef.current = requestAnimationFrame(tick);
+        lockFrame = requestAnimationFrame(tick);
       };
-      lockRafRef.current = requestAnimationFrame(tick);
-
-      const onScrollEnd = () => {
-        window.removeEventListener('scrollend', onScrollEnd);
-        if (scrollTimeoutRef.current) {
-          clearTimeout(scrollTimeoutRef.current);
-          scrollTimeoutRef.current = null;
-        }
-        isProgrammaticScrolling.current = false;
+      cancelScrollRef.current = () => {
+        ScrollTrigger.removeEventListener('refresh', resumeAfterRefresh);
+        cancelAnimationFrame(refreshFrame);
+        cancelAnimationFrame(lockFrame);
       };
-      window.addEventListener('scrollend', onScrollEnd, { once: true });
-      if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
-      scrollTimeoutRef.current = setTimeout(onScrollEnd, 1000);
-
-      const reduced = isReducedMotion();
-      el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+      ScrollTrigger.addEventListener('refresh', resumeAfterRefresh);
+      jump();
+      lockFrame = requestAnimationFrame(tick);
     },
     [cancelLock]
   );
@@ -876,9 +888,9 @@ function QuickNav({ messages, onOpenSettings }) {
       <nav
         ref={navRootRef}
         aria-label="Quick jump navigation"
-        className="fixed left-1/2 -translate-x-1/2 z-50 w-max max-w-[calc(100vw-1.5rem)] select-none
+        className="fixed left-[max(0.75rem,env(safe-area-inset-left,0px))] right-[max(0.75rem,env(safe-area-inset-right,0px))] mx-auto z-50 w-max max-w-[calc(100%-max(0.75rem,env(safe-area-inset-left,0px))-max(0.75rem,env(safe-area-inset-right,0px)))] select-none
           [--nav-item-h:50px]
-          bottom-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))] md:bottom-auto md:top-4 transition-all duration-300 overflow-visible"
+          bottom-[max(1rem,calc(env(safe-area-inset-bottom,0px)+0.5rem))] md:bottom-auto md:top-[max(1rem,env(safe-area-inset-top,0px))] transition-all duration-300 overflow-visible"
       >
         <div
           className={`relative rounded-full flex items-center gap-1 max-w-[calc(100vw-1.5rem)] shadow-2xl transition-all duration-500 overflow-visible ${
@@ -910,6 +922,8 @@ function QuickNav({ messages, onOpenSettings }) {
             onClick={openMenu}
             title="All story sections"
             aria-label="Open sections grid"
+            aria-haspopup="dialog"
+            aria-expanded={isMenuOpen}
             className="relative z-[2] md:hidden lg-icon-btn shrink-0 text-pink hover:text-blush pl-1 pr-1.5 active:!scale-95"
           >
             <svg
@@ -1000,6 +1014,7 @@ function QuickNav({ messages, onOpenSettings }) {
               onClick={onOpenSettings}
               title="Chat Settings & Nickname Mapping"
               aria-label="Chat Settings & Nickname Mapping"
+              aria-haspopup="dialog"
               className="relative z-[2] lg-icon-btn shrink-0 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink/80 focus-visible:ring-offset-1 focus-visible:ring-offset-night"
             >
               <svg
@@ -1030,22 +1045,19 @@ function QuickNav({ messages, onOpenSettings }) {
 
       {/* Mobile section grid bottom sheet */}
       {isMenuOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className={`fixed inset-0 z-50 flex items-end justify-center md:hidden ${
+        <dialog
+          ref={menuDialog}
+          aria-labelledby="story-sections-title"
+          className={`analyzer-dialog open:flex items-end justify-center ${
             isMenuClosing ? 'animate-fade-out pointer-events-none' : 'animate-fade-in'
           }`}
-          style={{
-            background: 'var(--scrim)',
-            WebkitBackdropFilter: 'blur(10px)',
-            backdropFilter: 'blur(10px)',
-          }}
-          onClick={() => closeMenu()}
+          onClick={(event) => { if (event.target === event.currentTarget) closeMenu(); }}
+          onCancel={(event) => { event.preventDefault(); closeMenu(); }}
+          onKeyDown={trapDialogTab}
         >
           <div
             ref={menuSheetRef}
-            className={`w-full glass glass-strong rounded-t-[32px] px-6 pt-2 pb-[max(2rem,env(safe-area-inset-bottom))] relative select-none max-h-[80vh] flex flex-col shadow-2xl ${
+            className={`w-full glass glass-strong rounded-t-[32px] pl-[max(1.5rem,env(safe-area-inset-left,0px))] pr-[max(1.5rem,env(safe-area-inset-right,0px))] pt-2 pb-[max(2rem,env(safe-area-inset-bottom,0px))] relative select-none max-h-[min(80dvh,calc(100dvh-env(safe-area-inset-top,0px)))] flex flex-col shadow-2xl ${
               isMenuClosing ? 'animate-sheet-down' : 'animate-sheet-up'
             }`}
             onClick={(e) => e.stopPropagation()}
@@ -1067,17 +1079,15 @@ function QuickNav({ messages, onOpenSettings }) {
 
             <div className="flex items-center justify-between mb-4 pb-2 border-b border-glass-divider shrink-0">
               <div>
-                <span className="font-serif text-lg font-semibold text-cloud block">
+                <h2 id="story-sections-title" className="font-serif text-lg font-semibold text-cloud block">
                   Story Sections
-                </span>
-                <span className="text-[11px] font-sans text-cloud/50 block">
-                  Tap any chapter to jump
-                </span>
+                </h2>
               </div>
               <button
                 type="button"
                 onClick={() => closeMenu()}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-cloud/60 hover:text-cloud glass-chip cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink/80"
+                data-dialog-initial-focus
+                className="size-11 rounded-full flex items-center justify-center text-cloud hover:text-pink glass-chip cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink/80"
                 aria-label="Close section menu"
               >
                 ✕
@@ -1115,7 +1125,7 @@ function QuickNav({ messages, onOpenSettings }) {
               })}
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </>
   );

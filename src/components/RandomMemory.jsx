@@ -1,37 +1,57 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js';
 import { getRandomMemory } from '../lib/stats';
 import GlassButton from './GlassButton';
 
 gsap.registerPlugin(ScrollTrigger);
 
-function RandomMemory({ messages }) {
-  const [prevMessages, setPrevMessages] = useState(messages);
-  const [memory, setMemory] = useState(() => getRandomMemory(messages));
+function RandomMemory({ messages, initialMemory, rollMemory }) {
+  const baseMemory = useMemo(
+    () => initialMemory === undefined ? getRandomMemory(messages) : initialMemory,
+    [initialMemory, messages]
+  );
+  const [rolled, setRolled] = useState(null);
+  const memory = rolled?.source === baseMemory ? rolled.memory : baseMemory;
+  const hasMemory = Boolean(memory);
   const cardRef = useRef(null);
   const sectionRef = useRef(null);
+  const rollId = useRef(0);
+  const prefersReducedMotion = usePrefersReducedMotion();
 
-  if (messages !== prevMessages) {
-    setPrevMessages(messages);
-    setMemory(getRandomMemory(messages));
-  }
+  useEffect(() => () => {
+    rollId.current += 1;
+  }, [baseMemory]);
 
-  const pickMemory = useCallback(() => {
-    const next = getRandomMemory(messages);
-    if (!next) return;
+  const pickMemory = async () => {
+    const id = ++rollId.current;
+    let next;
+    try {
+      next = rollMemory ? await rollMemory() : getRandomMemory(messages);
+    } catch {
+      return;
+    }
+    if (!next || id !== rollId.current) return;
 
-    if (cardRef.current) {
+    setRolled({ source: baseMemory, memory: next });
+  };
+
+  useEffect(() => {
+    if (prefersReducedMotion || !rolled || rolled.source !== baseMemory || !cardRef.current) return;
+    const card = cardRef.current;
+    const ctx = gsap.context(() => {
       gsap.fromTo(
-        cardRef.current,
+        card,
         { opacity: 0, y: 12 },
         { opacity: 1, y: 0, duration: 0.4, ease: 'power3.out', clearProps: 'transform,opacity' }
       );
-    }
-    setMemory(next);
-  }, [messages]);
+    });
+    return () => ctx.revert();
+  }, [baseMemory, rolled, prefersReducedMotion]);
 
   useEffect(() => {
+    if (prefersReducedMotion || !hasMemory) return;
     const ctx = gsap.context(() => {
       gsap.from('.memory-container', {
         y: 20,
@@ -48,7 +68,7 @@ function RandomMemory({ messages }) {
     }, sectionRef);
 
     return () => ctx.revert();
-  }, []);
+  }, [hasMemory, prefersReducedMotion]);
 
   if (!memory) return null;
 

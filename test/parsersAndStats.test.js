@@ -304,7 +304,7 @@ describe('Platform Detection and parseChatFile abstraction', () => {
       },
       {
         message:
-          'Unrecognized format. Please provide a valid WhatsApp .txt export, Telegram .json export, or Instagram .json export.',
+          'notes.txt: Unrecognized format. Use a WhatsApp .txt, Telegram .json, or Instagram .json export.',
       }
     );
   });

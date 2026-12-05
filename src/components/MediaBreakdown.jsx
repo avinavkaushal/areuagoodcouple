@@ -1,17 +1,22 @@
 import { useMemo, useRef, useEffect } from 'react';
 import gsap from 'gsap';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { getMediaBreakdownStats } from '../lib/stats';
 import CountUp from './CountUp';
 
 gsap.registerPlugin(ScrollTrigger);
 
-function MediaBreakdown({ messages, senders }) {
+function MediaBreakdown({ messages, senders, computedStats, hasInstagram: includesInstagram }) {
   const sectionRef = useRef(null);
-  const stats = useMemo(() => getMediaBreakdownStats(messages, senders), [messages, senders]);
+  const stats = useMemo(
+    () => computedStats ?? getMediaBreakdownStats(messages, senders),
+    [computedStats, messages, senders]
+  );
 
+  const prefersReducedMotion = usePrefersReducedMotion();
   useEffect(() => {
-    if (!sectionRef.current) return;
+    if (prefersReducedMotion || !sectionRef.current) return;
     const ctx = gsap.context(() => {
       gsap.from('.media-card', {
         y: 20,
@@ -29,25 +34,31 @@ function MediaBreakdown({ messages, senders }) {
     }, sectionRef);
 
     return () => ctx.revert();
-  }, [stats]);
+  }, [stats, prefersReducedMotion]);
 
-  const [p1 = 'Her', p2 = 'Him'] = senders || ['Her', 'Him'];
-  const hasAnyMedia =
-    stats &&
-    stats.totals &&
-    (stats.totals.totalMediaShared > 0 || stats.totals.storyReplies > 0);
+  const [p1, p2] = stats.senders;
+  const hasInstagram = useMemo(
+    () => includesInstagram ?? messages?.some((message) => message.platform === 'instagram'),
+    [includesInstagram, messages]
+  );
+  const hasDirectMedia = stats.totals.totalMediaShared > 0;
 
-  if (!hasAnyMedia) {
-    return null;
+  if (!hasDirectMedia && stats.totals.storyReplies === 0) {
+    return hasInstagram ? (
+      <section id="media-breakdown" className="px-6 sm:px-14 md:px-20 py-12">
+        <p className="max-w-4xl mx-auto text-cloud/70 font-sans">No media shared</p>
+      </section>
+    ) : null;
   }
 
-  const p1Data = (stats && stats[p1]) || { photos: 0, videos: 0, reels: 0, storyReplies: 0, totalMediaShared: 0 };
-  const p2Data = (stats && stats[p2]) || { photos: 0, videos: 0, reels: 0, storyReplies: 0, totalMediaShared: 0 };
+  const p1Data = stats[p1];
+  const p2Data = stats[p2];
 
   const categories = [
     {
       key: 'photos',
       label: 'Photos',
+      empty: 'No photos shared',
       icon: '📸',
       p1: p1Data.photos || 0,
       p2: p2Data.photos || 0,
@@ -57,6 +68,7 @@ function MediaBreakdown({ messages, senders }) {
     {
       key: 'videos',
       label: 'Videos',
+      empty: 'No videos shared',
       icon: '🎥',
       p1: p1Data.videos || 0,
       p2: p2Data.videos || 0,
@@ -66,6 +78,7 @@ function MediaBreakdown({ messages, senders }) {
     {
       key: 'reels',
       label: 'Reels / Video Shares',
+      empty: 'No reels shared',
       icon: '🎬',
       p1: p1Data.reels || 0,
       p2: p2Data.reels || 0,
@@ -75,6 +88,7 @@ function MediaBreakdown({ messages, senders }) {
     {
       key: 'storyReplies',
       label: 'Story Replies',
+      empty: 'No story replies',
       icon: '💬',
       p1: p1Data.storyReplies || 0,
       p2: p2Data.storyReplies || 0,
@@ -100,7 +114,9 @@ function MediaBreakdown({ messages, senders }) {
         </p>
 
         <h2 data-reveal="2" className="font-serif text-cloud text-3xl sm:text-5xl leading-tight font-semibold mb-4 sm:mb-6">
-          <CountUp value={stats.totals.totalMediaShared} /> media items shared.
+          {hasDirectMedia
+            ? <><CountUp value={stats.totals.totalMediaShared} /> media items shared.</>
+            : 'No media shared'}
         </h2>
 
         {/* Informational badge */}
@@ -114,7 +130,7 @@ function MediaBreakdown({ messages, senders }) {
         </div>
 
         {/* Total media shared summary card */}
-        <div className="media-card glass glass-lift rounded-3xl p-6 sm:p-8 mb-6">
+        {hasDirectMedia && <div className="media-card glass glass-lift rounded-3xl p-6 sm:p-8 mb-6">
           <div className="flex justify-between items-center mb-5">
             <span className="font-sans text-xs uppercase tracking-wider text-pink font-semibold">
               Total Direct Media Exchanged
@@ -136,7 +152,10 @@ function MediaBreakdown({ messages, senders }) {
               </div>
             </div>
           </div>
-        </div>
+          <p className="mt-4 font-sans text-xs text-cloud/60">
+            {stats.leaders.length === 2 ? `${stats.leaders.join(' and ')} tied for most media shared.` : `${stats.leader} shared the most media.`}
+          </p>
+        </div>}
 
         {/* Category Breakdown Comparison Bars */}
         <div className="media-card glass glass-lift rounded-3xl p-6 sm:p-8 space-y-6">
@@ -156,6 +175,7 @@ function MediaBreakdown({ messages, senders }) {
 
           <div className="space-y-5">
             {categories.map((c) => {
+              if (c.total === 0) return <p key={c.key} className="text-xs font-sans text-cloud/60">{c.empty}</p>;
               const p1Width = (c.p1 / maxCategoryVal) * 100;
               const p2Width = (c.p2 / maxCategoryVal) * 100;
 

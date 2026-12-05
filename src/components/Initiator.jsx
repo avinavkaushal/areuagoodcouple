@@ -2,11 +2,14 @@ import { useMemo } from 'react';
 import { getInitiatorStats } from '../lib/stats';
 import CountUp from './CountUp';
 
-function Initiator({ messages, senders }) {
-  const stats = useMemo(() => getInitiatorStats(messages, senders), [messages, senders]);
+function Initiator({ messages, senders, computedStats }) {
+  const stats = useMemo(
+    () => computedStats ?? getInitiatorStats(messages, senders),
+    [computedStats, messages, senders]
+  );
 
-  const leader = stats.p1.pct >= stats.p2.pct ? stats.p1.name : stats.p2.name;
-  const leaderPct = stats.p1.pct >= stats.p2.pct ? stats.p1.pct : stats.p2.pct;
+  const [leader] = stats.leaders;
+  const leaderPct = leader === stats.p1.name ? stats.p1.pct : stats.p2.pct;
 
   return (
     <section id="initiator" className="relative overflow-hidden flex flex-col justify-center px-6 sm:px-14 md:px-20 py-24 sm:py-32">
@@ -16,11 +19,13 @@ function Initiator({ messages, senders }) {
         </p>
 
         <h2 data-reveal="2" className="font-serif text-cloud text-3xl sm:text-5xl leading-tight font-semibold mb-8 sm:mb-12">
-          {leader} starts the day, <span className="text-pink"><CountUp value={leaderPct} />%</span> of the time.
+          {stats.leaders.length === 2 ? `${stats.leaders.join(' and ')} start the day equally often.` : leader ? (
+            <>{leader} starts the day <span className="text-pink"><CountUp value={leaderPct} />%</span> of the time.</>
+          ) : 'No day starts recorded'}
         </h2>
 
         {/* Diverging initiator bar */}
-        <div className="glass glass-lift rounded-3xl p-6 sm:p-8 space-y-5">
+        {leader && <div className="glass glass-lift rounded-3xl p-6 sm:p-8 space-y-5">
           <div className="flex justify-between items-baseline font-serif text-cloud text-lg sm:text-xl">
             <div className="flex items-center gap-2.5">
               <span className="w-3 h-3 rounded-full bg-pink dark:shadow-[0_0_10px_var(--color-pink)] inline-block" />
@@ -48,7 +53,7 @@ function Initiator({ messages, senders }) {
             <span><strong className="text-cloud/80 font-semibold">{stats.p1.count.toLocaleString()}</strong> mornings started</span>
             <span><strong className="text-cloud/80 font-semibold">{stats.p2.count.toLocaleString()}</strong> mornings started</span>
           </div>
-        </div>
+        </div>}
       </div>
     </section>
   );

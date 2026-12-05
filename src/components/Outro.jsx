@@ -1,19 +1,22 @@
 import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js';
 import CountUp from './CountUp';
 
-function Outro({ messages, senders }) {
+function Outro({ messages, senders, timestampRange }) {
   const cardRef = useRef(null);
   const sectionRef = useRef(null);
 
   const [p1 = 'Her', p2 = 'Him'] = senders && senders.length === 2 ? senders : ['Her', 'Him'];
-  const first = messages?.[0]?.timestamp || messages?.[0]?.date;
-  const last = messages?.[messages?.length - 1]?.timestamp || messages?.[messages?.length - 1]?.date;
+  const first = timestampRange ? timestampRange.first : messages?.[0]?.timestamp || messages?.[0]?.date;
+  const last = timestampRange ? timestampRange.last : messages?.[messages.length - 1]?.timestamp || messages?.[messages.length - 1]?.date;
   const dayCount = first && last
     ? Math.max(1, Math.round((new Date(last).getTime() - new Date(first).getTime()) / (1000 * 60 * 60 * 24)) + 1)
     : 0;
 
+  const prefersReducedMotion = usePrefersReducedMotion();
   useEffect(() => {
+    if (prefersReducedMotion) return;
     const ctx = gsap.context(() => {
       gsap.from(cardRef.current, {
         opacity: 0,
@@ -26,7 +29,7 @@ function Outro({ messages, senders }) {
     }, sectionRef);
 
     return () => ctx.revert();
-  }, []);
+  }, [prefersReducedMotion]);
 
   return (
     <section

@@ -93,7 +93,7 @@ function ExportGuideTabs({ activeTab = 'whatsapp', onSelectTab }) {
               aria-controls={`panel-${platform.id}`}
               tabIndex={isSelected ? 0 : -1}
               onClick={() => onSelectTab(platform.id)}
-              className={`flex-1 py-2 sm:py-2.5 px-2 text-center rounded-xl font-pixel text-[10px] sm:text-xs tracking-wider uppercase transition-all duration-200 cursor-pointer min-h-[44px] flex items-center justify-center ${
+              className={`flex-1 min-w-0 py-2 sm:py-2.5 px-0.5 sm:px-2 text-center rounded-xl font-pixel text-[9px] sm:text-xs sm:tracking-wider uppercase wrap-anywhere transition-all duration-200 cursor-pointer min-h-[44px] flex items-center justify-center focus-visible:outline-2 focus-visible:outline-pink ${
                 isSelected
                   ? 'bg-pink text-night font-bold shadow-md'
                   : 'text-cloud/70 hover:text-cloud hover:bg-white/5 active:scale-95'

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { FAQ_ITEMS } from '../../constants/landingContent';
 
-function FaqAccordion() {
+function FaqAccordion({ onForgetNames, nameStorageStatus }) {
   const [openIndex, setOpenIndex] = useState(0);
 
   const toggleItem = (idx) => {
@@ -72,6 +72,8 @@ function FaqAccordion() {
                 id={answerId}
                 role="region"
                 aria-labelledby={questionId}
+                inert={!isOpen}
+                aria-hidden={!isOpen}
                 className={`grid transition-[grid-template-rows] duration-250 ease-out ${
                   isOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
                 }`}
@@ -94,6 +96,14 @@ function FaqAccordion() {
                     ) : (
                       <p>{item.answer}</p>
                     )}
+                  {isOpen && item.isStorage && (
+                    <div className="mt-2">
+                      <button type="button" onClick={onForgetNames} className="min-h-11 text-pink underline cursor-pointer">
+                        Forget saved names
+                      </button>
+                      {nameStorageStatus && <p role="status">{nameStorageStatus}</p>}
+                    </div>
+                  )}
                   </div>
                 </div>
               </div>

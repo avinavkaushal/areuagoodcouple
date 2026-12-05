@@ -10,6 +10,7 @@ import {
 import { createPortal } from 'react-dom';
 import gsap from 'gsap';
 import GlassButton from './GlassButton';
+import { trapDialogTab, useModalDialog } from '../hooks/useModalDialog.js';
 
 // Full class strings kept literal so Tailwind can see them.
 const PLATFORMS = {
@@ -33,12 +34,10 @@ const isDesktop = () =>
   typeof window !== 'undefined' &&
   !!window.matchMedia?.('(min-width: 640px)').matches;
 
-const FOCUSABLE =
-  'button:not([disabled]), select:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
-
 function SettingsModal({
   isOpen,
   onClose,
+  openerRef,
   platform,
   loadedPlatforms = EMPTY,
   onAddPlatform,
@@ -46,6 +45,8 @@ function SettingsModal({
   rawSenders,
   currentMapping,
   onSaveMapping,
+  onForgetNames,
+  nameStorageStatus,
   onResetChat,
 }) {
   const uid = useId();
@@ -63,10 +64,8 @@ function SettingsModal({
   // null | { type: 'remove', key } | { type: 'reset' }
   const [confirm, setConfirm] = useState(null);
 
-  const overlayRef = useRef(null);
+  const overlayRef = useModalDialog(isOpen, openerRef);
   const sheetRef = useRef(null);
-  const closeBtnRef = useRef(null);
-  const prevFocusRef = useRef(null);
   const closingRef = useRef(false);
   const onCloseRef = useRef(onClose);
   const sheetDragRef = useRef({
@@ -104,7 +103,7 @@ function SettingsModal({
     () =>
       Object.entries(loadedPlatforms || EMPTY).map(([key, data]) => ({
         key,
-        count: (data?.messages || []).reduce(
+        count: data?.count ?? (data?.messages || []).reduce(
           (n, m) => (m.type !== 'system' ? n + 1 : n),
           0
         ),
@@ -121,7 +120,6 @@ function SettingsModal({
     if (!sheet || !overlay) return undefined;
 
     closingRef.current = false;
-    prevFocusRef.current = document.activeElement;
 
     const reduced = prefersReducedMotion();
     gsap.killTweensOf([sheet, overlay]);
@@ -145,14 +143,7 @@ function SettingsModal({
     );
 
     return () => gsap.killTweensOf([sheet, overlay]);
-  }, [isOpen]);
-
-  // Initial focus.
-  useEffect(() => {
-    if (!isOpen) return;
-    const el = sheetRef.current?.querySelector('select') || closeBtnRef.current;
-    el?.focus({ preventScroll: true });
-  }, [isOpen]);
+  }, [isOpen, overlayRef]);
 
   const animateOut = useCallback((after) => {
     if (closingRef.current) return;
@@ -166,7 +157,6 @@ function SettingsModal({
       closingRef.current = false;
       setIsClosing(false);
       onCloseRef.current?.();
-      prevFocusRef.current?.focus?.({ preventScroll: true });
       if (typeof after === 'function') after();
     };
 
@@ -185,38 +175,7 @@ function SettingsModal({
       ease: 'power2.in',
       onComplete: finish,
     });
-  }, []);
-
-  // Escape + body scroll lock. Depends only on isOpen: animateOut is stable.
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') animateOut();
-    };
-    window.addEventListener('keydown', onKey);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [isOpen, animateOut]);
-
-  // Focus trap.
-  const handleKeyDown = (e) => {
-    if (e.key !== 'Tab') return;
-    const nodes = sheetRef.current?.querySelectorAll(FOCUSABLE);
-    if (!nodes || nodes.length === 0) return;
-    const first = nodes[0];
-    const last = nodes[nodes.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
+  }, [overlayRef]);
 
   // ---- Drag to dismiss (mobile grabber) ----
 
@@ -343,25 +302,19 @@ function SettingsModal({
     'text-[11px] px-2 py-0.5 rounded cursor-pointer font-medium';
 
   return createPortal(
-    <div
+    <dialog
       ref={overlayRef}
-      role="dialog"
-      aria-modal="true"
       aria-labelledby={titleId}
-      className={`fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 ${
+      className={`analyzer-dialog open:flex items-end sm:items-center justify-center sm:p-4 ${
         isClosing ? 'pointer-events-none' : ''
       }`}
-      style={{
-        background: 'var(--scrim)',
-        WebkitBackdropFilter: 'blur(10px)',
-        backdropFilter: 'blur(10px)',
-      }}
-      onClick={() => animateOut()}
-      onKeyDown={handleKeyDown}
+      onClick={(event) => { if (event.target === event.currentTarget) animateOut(); }}
+      onCancel={(event) => { event.preventDefault(); animateOut(); }}
+      onKeyDown={trapDialogTab}
     >
       <div
         ref={sheetRef}
-        className="w-full sm:max-w-md glass glass-strong rounded-t-[32px] sm:rounded-[32px] px-6 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-8 relative select-none max-h-[88vh] overflow-y-auto no-scrollbar"
+        className="w-full sm:max-w-md glass glass-strong rounded-t-[32px] sm:rounded-[32px] pl-[max(1.5rem,env(safe-area-inset-left,0px))] pr-[max(1.5rem,env(safe-area-inset-right,0px))] pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] sm:p-8 relative select-none max-h-[min(88dvh,calc(100dvh-env(safe-area-inset-top,0px)))] overflow-y-auto overscroll-contain no-scrollbar"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sheet grabber (mobile) with drag-to-dismiss */}
@@ -381,7 +334,7 @@ function SettingsModal({
 
         {/* Close icon button */}
         <button
-          ref={closeBtnRef}
+          data-dialog-initial-focus
           type="button"
           onClick={() => animateOut()}
           className="lg-icon-btn absolute top-4 right-4 sm:top-5 sm:right-5"
@@ -393,10 +346,10 @@ function SettingsModal({
         </button>
 
         {/* Header */}
-        <h3 id={titleId} className="font-serif text-2xl text-cloud font-semibold mb-1 pr-10">
+        <h2 id={titleId} className="font-serif text-2xl text-cloud font-semibold mb-1 pr-10">
           Settings
-        </h3>
-        <p className="font-sans text-xs text-cloud/60 mb-6">
+        </h2>
+        <p className="font-sans text-xs text-cloud/80 mb-6">
           Connected platforms and nicknames
         </p>
 
@@ -409,7 +362,7 @@ function SettingsModal({
             {onAddPlatform && (
               <button
                 type="button"
-                onClick={() => animateOut(onAddPlatform)}
+                onClick={onAddPlatform}
                 className="text-[11px] text-pink hover:text-blush underline cursor-pointer font-medium"
               >
                 + Add Another
@@ -542,6 +495,11 @@ function SettingsModal({
             <GlassButton text="Save & Update Story" onClick={handleSave} icon="sparkle" />
           </div>
 
+          <button type="button" onClick={onForgetNames} className="min-h-11 text-xs text-cloud/75 hover:text-cloud underline cursor-pointer">
+            Forget saved names
+          </button>
+          {nameStorageStatus && <p role="status" className="text-xs text-cloud/75">{nameStorageStatus}</p>}
+
           {confirm?.type === 'reset' ? (
             <div
               className="flex items-center justify-center gap-2 py-1"
@@ -578,7 +536,7 @@ function SettingsModal({
           )}
         </div>
       </div>
-    </div>,
+    </dialog>,
     document.body
   );
 }

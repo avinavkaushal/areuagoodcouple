@@ -17,11 +17,15 @@ export default function SecretGateway({ onUnlock, photos, addFiles, clearPhotos,
   const [shake, setShake] = useState(false);
   const [success, setSuccess] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
-  const inputRefs = [useRef(), useRef(), useRef(), useRef()];
-  const overlayRef = useRef();
+  const inputRefs = useRef([]);
+  const openerRef = useRef(null);
+  const timerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
 
   const openModal = useCallback((e) => {
-    e.preventDefault();
+    openerRef.current = e.currentTarget;
+    clearTimeout(timerRef.current);
     setPin(['', '', '', '']);
     setError(false);
     setShake(false);
@@ -30,18 +34,23 @@ export default function SecretGateway({ onUnlock, photos, addFiles, clearPhotos,
     setIsOpen(true);
   }, []);
 
-  const closeModal = useCallback(() => {
+  const finishModal = useCallback((launch) => {
+    clearTimeout(timerRef.current);
     setIsClosing(true);
-    setTimeout(() => {
+    timerRef.current = setTimeout(() => {
       setIsOpen(false);
       setIsClosing(false);
+      if (launch) onUnlock();
+      else openerRef.current?.focus({ preventScroll: true });
     }, 260);
-  }, []);
+  }, [onUnlock]);
+
+  const closeModal = useCallback(() => finishModal(false), [finishModal]);
 
   // Focus first digit on open
   useEffect(() => {
     if (isOpen && !isClosing) {
-      const t = setTimeout(() => inputRefs[0].current?.focus(), 80);
+      const t = setTimeout(() => inputRefs.current[0]?.focus(), 80);
       return () => clearTimeout(t);
     }
   }, [isOpen, isClosing]);
@@ -62,7 +71,7 @@ export default function SecretGateway({ onUnlock, photos, addFiles, clearPhotos,
     setError(false);
 
     if (char && idx < 3) {
-      inputRefs[idx + 1].current?.focus();
+      inputRefs.current[idx + 1]?.focus();
     }
 
     // Auto-submit when all 4 digits are filled
@@ -77,7 +86,7 @@ export default function SecretGateway({ onUnlock, photos, addFiles, clearPhotos,
       const next = [...pin];
       next[idx - 1] = '';
       setPin(next);
-      inputRefs[idx - 1].current?.focus();
+      inputRefs.current[idx - 1]?.focus();
     }
     if (e.key === 'Enter') {
       const code = pin.join('');
@@ -93,26 +102,24 @@ export default function SecretGateway({ onUnlock, photos, addFiles, clearPhotos,
     for (let i = 0; i < pasted.length; i++) next[i] = pasted[i];
     setPin(next);
     const lastFilled = Math.min(pasted.length, 3);
-    inputRefs[lastFilled].current?.focus();
+    inputRefs.current[lastFilled]?.focus();
     if (pasted.length === 4) checkPin(pasted);
   }
 
   function checkPin(code) {
+    clearTimeout(timerRef.current);
     if (code === CORRECT_PIN) {
       setSuccess(true);
       setError(false);
-      setTimeout(() => {
-        closeModal();
-        setTimeout(() => onUnlock(), 100);
-      }, 700);
+      timerRef.current = setTimeout(() => finishModal(true), 700);
     } else {
       setError(true);
       setShake(true);
-      setTimeout(() => setShake(false), 600);
-      setTimeout(() => {
+      timerRef.current = setTimeout(() => {
+        setShake(false);
         setPin(['', '', '', '']);
         setError(false);
-        inputRefs[0].current?.focus();
+        inputRefs.current[0]?.focus();
       }, 700);
     }
   }
@@ -120,21 +127,19 @@ export default function SecretGateway({ onUnlock, photos, addFiles, clearPhotos,
   return (
     <>
       {/* Trigger */}
-      <span
-        role="link"
-        tabIndex={0}
+      <button
+        type="button"
         onClick={openModal}
-        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && openModal(e)}
-        className="cursor-pointer select-none outline-none"
+        className="cursor-pointer select-none rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink"
         aria-label="Secret access"
+        aria-haspopup="dialog"
       >
         {children}
-      </span>
+      </button>
 
       {/* Modal — portalled to document.body so it covers the full viewport */}
       {isOpen && createPortal(
         <div
-          ref={overlayRef}
           role="dialog"
           aria-modal="true"
           aria-label="Access the 3D world"
@@ -151,7 +156,7 @@ export default function SecretGateway({ onUnlock, photos, addFiles, clearPhotos,
             backdropFilter: 'blur(20px) saturate(150%)',
             WebkitBackdropFilter: 'blur(20px) saturate(150%)',
           }}
-          onClick={(e) => { if (e.target === overlayRef.current) closeModal(); }}
+          onClick={(e) => { if (e.target === e.currentTarget) closeModal(); }}
         >
           <div
             className={`relative w-full max-w-sm ${isClosing ? 'animate-sheet-down' : 'animate-pop-in'}`}
@@ -221,7 +226,7 @@ export default function SecretGateway({ onUnlock, photos, addFiles, clearPhotos,
               {pin.map((digit, idx) => (
                 <input
                   key={idx}
-                  ref={inputRefs[idx]}
+                  ref={(element) => { inputRefs.current[idx] = element; }}
                   type="password"
                   inputMode="numeric"
                   maxLength={1}

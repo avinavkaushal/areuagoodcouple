@@ -1,38 +1,41 @@
 import { useMemo, useState, useRef, useEffect } from 'react';
 import gsap from 'gsap';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { getMilestoneStats, getHighlights, getLateNightStats, getVerbosityStats } from '../lib/stats';
+import { getMilestoneStats, getHighlights, getLateNightStats, getVerbosityStats, formatResponseTime } from '../lib/stats';
 import CountUp from './CountUp';
 import LiquidGlassSwitcher from './LiquidGlassSwitcher';
 
 gsap.registerPlugin(ScrollTrigger);
 
-function Milestones({ messages, senders }) {
+function Milestones({ messages, senders, views, counts, firstPlatforms }) {
   const sectionRef = useRef(null);
-  const [activeFilter, setActiveFilter] = useState('all');
+  const [selectedFilter, setActiveFilter] = useState('all');
 
   const platformCounts = useMemo(() => {
-    const counts = { all: (messages || []).length, whatsapp: 0, instagram: 0, telegram: 0 };
+    if (counts) return counts;
+    const totals = { all: (messages || []).length, whatsapp: 0, instagram: 0, telegram: 0 };
     for (const m of messages || []) {
       const p = m.platform || 'whatsapp';
-      counts[p] = (counts[p] || 0) + 1;
+      totals[p] = (totals[p] || 0) + 1;
     }
-    return counts;
-  }, [messages]);
+    return totals;
+  }, [counts, messages]);
 
   const platformSources = useMemo(() => {
+    const label = (p) => p === 'instagram' ? 'Instagram' : p === 'telegram' ? 'Telegram' : 'WhatsApp';
+    if (firstPlatforms) return firstPlatforms.map(label);
     const set = new Set();
     for (const m of messages || []) {
       if (m && m.type !== 'system' && m.platform) {
         set.add(m.platform);
       }
     }
-    return Array.from(set).map((p) =>
-      p === 'instagram' ? 'Instagram' : p === 'telegram' ? 'Telegram' : 'WhatsApp'
-    );
-  }, [messages]);
+    return Array.from(set, label);
+  }, [firstPlatforms, messages]);
 
   const hasMultipleSources = platformSources.length > 1;
+  const activeFilter = hasMultipleSources && platformCounts[selectedFilter] > 0 ? selectedFilter : 'all';
 
   const filterOptions = useMemo(() => {
     if (!hasMultipleSources) return [];
@@ -49,17 +52,22 @@ function Milestones({ messages, senders }) {
     return opts;
   }, [platformCounts, hasMultipleSources]);
 
-  const filteredMessages = useMemo(() => {
-    if (activeFilter === 'all') return messages || [];
-    return (messages || []).filter((m) => (m.platform || 'whatsapp') === activeFilter);
-  }, [messages, activeFilter]);
+  const { stats, highlights, late, verb } = useMemo(() => {
+    if (views) return views[activeFilter];
+    const filtered = activeFilter === 'all'
+      ? messages || []
+      : (messages || []).filter((m) => (m.platform || 'whatsapp') === activeFilter);
+    return {
+      stats: getMilestoneStats(filtered, senders),
+      highlights: getHighlights(filtered),
+      late: getLateNightStats(filtered, senders),
+      verb: getVerbosityStats(filtered, senders),
+    };
+  }, [views, messages, activeFilter, senders]);
 
-  const stats = useMemo(() => getMilestoneStats(filteredMessages, senders), [filteredMessages, senders]);
-  const highlights = useMemo(() => getHighlights(filteredMessages), [filteredMessages]);
-  const late = useMemo(() => getLateNightStats(filteredMessages, senders), [filteredMessages, senders]);
-  const verb = useMemo(() => getVerbosityStats(filteredMessages, senders), [filteredMessages, senders]);
-
+  const prefersReducedMotion = usePrefersReducedMotion();
   useEffect(() => {
+    if (prefersReducedMotion) return;
     const ctx = gsap.context(() => {
       gsap.from('.milestone-card', {
         y: 20,
@@ -77,7 +85,7 @@ function Milestones({ messages, senders }) {
     }, sectionRef);
 
     return () => ctx.revert();
-  }, []);
+  }, [prefersReducedMotion]);
 
   const accentColor =
     activeFilter === 'whatsapp'
@@ -117,7 +125,7 @@ function Milestones({ messages, senders }) {
         {/* Source Unification Badge when viewing All and multiple platforms exist */}
         {hasMultipleSources && activeFilter === 'all' && (
           <div data-reveal className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full glass-chip text-xs font-sans text-cloud/85 mb-8 shadow-sm">
-            <span className="w-2 h-2 rounded-full bg-pink animate-pulse" aria-hidden="true" />
+            <span className="w-2 h-2 rounded-full bg-pink motion-safe:animate-pulse" data-decorative-pulse aria-hidden="true" />
             <span>
               Combined across all sources:{' '}
               <strong className="text-cloud font-semibold">
@@ -179,10 +187,12 @@ function Milestones({ messages, senders }) {
           <div className="milestone-card glass glass-lift rounded-3xl p-6 sm:p-7 flex flex-col justify-between">
             <div>
               <span className="font-sans text-cloud/60 text-xs font-medium">Unbroken Chat Streak</span>
-              <div className={`font-serif font-semibold ${accentColor} text-4xl sm:text-5xl my-3 flex items-baseline gap-1.5`}>
-                <CountUp value={stats.longestDailyStreak} />
-                <span className="text-sm sm:text-base font-sans font-normal text-cloud/50">days</span>
-              </div>
+              {stats.longestDailyStreak > 0 ? (
+                <div className={`font-serif font-semibold ${accentColor} text-4xl sm:text-5xl my-3 flex items-baseline gap-1.5`}>
+                  <CountUp value={stats.longestDailyStreak} />
+                  <span className="text-sm sm:text-base font-sans font-normal text-cloud/50">{stats.longestDailyStreak === 1 ? 'day' : 'days'}</span>
+                </div>
+              ) : <p className="mt-3 text-sm font-sans text-cloud/70">No streak samples</p>}
             </div>
             <p className="font-sans text-cloud/70 text-xs pt-2 border-t border-glass-divider">
               consecutive days without missing a single beat
@@ -199,7 +209,9 @@ function Milestones({ messages, senders }) {
               </div>
             </div>
             <p className="font-sans text-cloud/70 text-xs pt-2 border-t border-glass-divider">
-              record set on <strong className="text-cloud/90 font-medium">{stats.busiestDay?.date || '—'}</strong>
+              {stats.busiestDay
+                ? <>record set on <strong className="text-cloud/90 font-medium">{stats.busiestDay.dates.join(' · ')}</strong></>
+                : 'No daily activity recorded'}
             </p>
           </div>
 
@@ -213,7 +225,9 @@ function Milestones({ messages, senders }) {
               </div>
             </div>
             <p className="font-sans text-cloud/70 text-xs pt-2 border-t border-glass-divider">
-              peak volume in <strong className="text-cloud/90 font-medium">{highlights.busiestMonth?.label || '—'}</strong>
+              {highlights.busiestMonth
+                ? <>peak volume in <strong className="text-cloud/90 font-medium">{highlights.busiestMonth.labels.join(' · ')}</strong></>
+                : 'No monthly activity recorded'}
             </p>
           </div>
 
@@ -222,8 +236,11 @@ function Milestones({ messages, senders }) {
             <div>
               <span className="font-sans text-cloud/60 text-xs font-medium">Longest We Went Quiet</span>
               <div className={`font-serif font-semibold ${accentColor} text-4xl sm:text-5xl my-3 flex items-baseline gap-1.5`}>
-                <CountUp value={highlights.longestGapDays || 0} />
-                <span className="text-sm sm:text-base font-sans font-normal text-cloud/50">days</span>
+                {highlights.longestGapMs == null ? (
+                  <span className="text-sm font-sans font-normal text-cloud/70">No gap samples</span>
+                ) : highlights.longestGapDays > 0 ? (
+                  <><CountUp value={highlights.longestGapDays} /> <span className="text-sm sm:text-base font-sans font-normal text-cloud/50">{highlights.longestGapDays === 1 ? 'day' : 'days'}</span></>
+                ) : formatResponseTime(highlights.longestGapMs)}
               </div>
             </div>
             <p className="font-sans text-cloud/70 text-xs pt-2 border-t border-glass-divider">

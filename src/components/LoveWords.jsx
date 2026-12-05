@@ -1,17 +1,23 @@
 import { useMemo, useRef, useEffect } from 'react';
 import gsap from 'gsap';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { getLoveWordStats } from '../lib/stats';
 import CountUp from './CountUp';
 
 gsap.registerPlugin(ScrollTrigger);
 
-function LoveWords({ messages, senders }) {
+function LoveWords({ messages, senders, computedStats }) {
   const sectionRef = useRef(null);
-  const stats = useMemo(() => getLoveWordStats(messages, senders), [messages, senders]);
+  const stats = useMemo(
+    () => computedStats ?? getLoveWordStats(messages, senders),
+    [computedStats, messages, senders]
+  );
   const [p1, p2] = stats.senders;
 
+  const prefersReducedMotion = usePrefersReducedMotion();
   useEffect(() => {
+    if (prefersReducedMotion) return;
     const ctx = gsap.context(() => {
       gsap.from('.love-card', {
         y: 20,
@@ -29,7 +35,7 @@ function LoveWords({ messages, senders }) {
     }, sectionRef);
 
     return () => ctx.revert();
-  }, []);
+  }, [prefersReducedMotion]);
 
   const maxTotal = stats.leaderboard[0]?.total || 1;
 
@@ -49,11 +55,11 @@ function LoveWords({ messages, senders }) {
             ? `${stats.whoSaysMoreOverall} reaches for sweet words most.`
             : stats.totals.overall === 0
             ? 'no sweet words in this chat yet.'
-            : 'you both reach for sweet words equally.'}
+            : `${stats.overallLeaders.join(' and ')} reach for sweet words equally.`}
         </h2>
 
         {/* Summary Card */}
-        <div className="love-card glass glass-lift rounded-3xl p-6 sm:p-8 mb-6 space-y-6">
+        {stats.totals.overall > 0 && <div className="love-card glass glass-lift rounded-3xl p-6 sm:p-8 mb-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-glass-divider pb-6">
             <div>
               <span className="font-sans text-xs text-cloud/50 font-medium block">Sweet Words Total</span>
@@ -98,7 +104,7 @@ function LoveWords({ messages, senders }) {
               );
             })}
           </div>
-        </div>
+        </div>}
       </div>
     </section>
   );

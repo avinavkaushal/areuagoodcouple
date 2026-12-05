@@ -2,14 +2,12 @@
  * Global, delegated interaction engine for the liquid-glass UI.
  *
  * Clean, efficient, and lightweight:
- *  - Scroll parallax: sets --scroll (0..1 page progress) on <html> for ambient orbs.
+ *  - Scroll parallax: sets --scroll (0..1 page progress) on the ambient layer.
  *  - Reveal: adds `.is-visible` to `[data-reveal]` elements entering the viewport.
  *  - Refraction: flags Chromium so SVG backdrop refraction can be enabled.
  */
 
-function prefersReducedMotion() {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-}
+import { getPrefersReducedMotion, subscribeToReducedMotion } from './motion.js';
 
 export function checkAmbientBarrier(
   win = typeof window !== 'undefined' ? window : null,
@@ -50,49 +48,66 @@ export function checkAmbientBarrier(
   return (win.scrollY || 0) > 300;
 }
 
-function setupScrollProgress() {
-  let frame = 0;
-  let ambientEl = null;
+function setupScrollProgress(win, doc, reducedMotion) {
+  const root = doc.documentElement;
+  let frame = null;
 
   const update = () => {
-    frame = 0;
-    if (!ambientEl) {
-      ambientEl = document.querySelector('.ambient');
-    }
+    frame = null;
+    const ambientEl = doc.querySelector('.ambient');
     if (!ambientEl) return;
-    const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    const progress = (window.scrollY / max).toFixed(4);
-    ambientEl.style.setProperty('--scroll', progress);
 
-    const isVisible = checkAmbientBarrier();
-    ambientEl.classList.toggle('is-visible', isVisible);
+    ambientEl.classList.toggle('is-visible', checkAmbientBarrier(win, doc));
+    if (reducedMotion()) {
+      ambientEl.style.removeProperty('--scroll');
+      return;
+    }
+    const max = Math.max(1, root.scrollHeight - win.innerHeight);
+    const progress = Math.min(1, Math.max(0, win.scrollY / max));
+    ambientEl.style.setProperty('--scroll', progress.toFixed(4));
   };
-  const onScroll = () => {
-    if (!frame) frame = requestAnimationFrame(update);
+  const scheduleUpdate = () => {
+    if (!doc.hidden && frame === null) frame = win.requestAnimationFrame(update);
   };
-  window.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', onScroll, { passive: true });
+  const cancelUpdate = () => {
+    if (frame === null) return;
+    win.cancelAnimationFrame(frame);
+    frame = null;
+  };
+  const syncVisibility = () => {
+    root.classList.toggle('motion-page-hidden', doc.hidden);
+    if (doc.hidden) cancelUpdate();
+    else scheduleUpdate();
+  };
+  win.addEventListener('scroll', scheduleUpdate, { passive: true });
+  win.addEventListener('resize', scheduleUpdate, { passive: true });
+  doc.addEventListener('visibilitychange', syncVisibility);
 
-  let mo = null;
-  if ('MutationObserver' in window && document.body) {
-    mo = new MutationObserver(() => onScroll());
-    mo.observe(document.body, { childList: true, subtree: true });
+  const mo = win.MutationObserver && new win.MutationObserver(scheduleUpdate);
+  if (doc.body) {
+    mo?.observe(doc.body, { childList: true, subtree: true });
   }
 
-  update();
-  return () => {
-    window.removeEventListener('scroll', onScroll);
-    window.removeEventListener('resize', onScroll);
-    if (mo) mo.disconnect();
-    if (frame) cancelAnimationFrame(frame);
+  root.classList.toggle('motion-page-hidden', doc.hidden);
+  if (!doc.hidden) update();
+  return {
+    scheduleUpdate,
+    cleanup() {
+      win.removeEventListener('scroll', scheduleUpdate);
+      win.removeEventListener('resize', scheduleUpdate);
+      doc.removeEventListener('visibilitychange', syncVisibility);
+      root.classList.remove('motion-page-hidden');
+      mo?.disconnect();
+      cancelUpdate();
+    },
   };
 }
 
-function setupReveal() {
-  const root = document.documentElement;
-  if (!('IntersectionObserver' in window) || prefersReducedMotion()) return () => {};
+function setupReveal(win, doc) {
+  const root = doc.documentElement;
+  if (!win.IntersectionObserver) return;
 
-  const io = new IntersectionObserver(
+  const io = new win.IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
         if (entry.isIntersecting) {
@@ -108,11 +123,11 @@ function setupReveal() {
     scope.querySelectorAll?.('[data-reveal]:not(.is-visible)').forEach((el) => io.observe(el));
   };
 
-  observeAll(document);
+  observeAll(doc);
   root.classList.add('reveal-ready');
 
   // Pick up sections that mount later (after upload, platform switch, etc.)
-  const mo = new MutationObserver((mutations) => {
+  const mo = win.MutationObserver && new win.MutationObserver((mutations) => {
     for (const m of mutations) {
       m.addedNodes.forEach((node) => {
         if (node.nodeType !== 1) return;
@@ -121,28 +136,39 @@ function setupReveal() {
       });
     }
   });
-  mo.observe(document.body, { childList: true, subtree: true });
+  if (doc.body) mo?.observe(doc.body, { childList: true, subtree: true });
 
   return () => {
     io.disconnect();
-    mo.disconnect();
+    mo?.disconnect();
     root.classList.remove('reveal-ready');
   };
 }
 
-function setupRefractionFlag() {
-  const brands = navigator.userAgentData?.brands || [];
+function setupRefractionFlag(win, doc) {
+  const brands = win.navigator?.userAgentData?.brands || [];
   const isChromium = brands.some((b) => /Chromium/i.test(b.brand));
-  if (isChromium) document.documentElement.classList.add('supports-refraction');
+  if (isChromium) doc.documentElement.classList.add('supports-refraction');
 }
 
 /** Install all global interactions. Returns a cleanup function. */
-export function installInteractions() {
-  if (typeof window === 'undefined') return () => {};
-  setupRefractionFlag();
-  const cleanups = [setupScrollProgress(), setupReveal()];
+export function installInteractions(win = globalThis.window, doc = globalThis.document) {
+  if (!win || !doc) return () => {};
+  setupRefractionFlag(win, doc);
+  let reducedMotion = getPrefersReducedMotion(win);
+  let stopReveal = reducedMotion ? undefined : setupReveal(win, doc);
+  const ambient = setupScrollProgress(win, doc, () => reducedMotion);
+
+  const unsubscribe = subscribeToReducedMotion(() => {
+    reducedMotion = getPrefersReducedMotion(win);
+    stopReveal?.();
+    stopReveal = reducedMotion ? undefined : setupReveal(win, doc);
+    ambient.scheduleUpdate();
+  }, win);
 
   return () => {
-    cleanups.forEach((fn) => fn && fn());
+    unsubscribe();
+    stopReveal?.();
+    ambient.cleanup();
   };
 }

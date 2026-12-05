@@ -97,8 +97,9 @@ export const FAQ_ITEMS = [
   },
   {
     question: 'Do you store anything?',
+    isStorage: true,
     answer:
-      'No. There are no accounts, no database, no cookies for tracking. Refresh or close the tab and everything is gone.',
+      'Refreshing clears your chat. If you choose to remember names, we save those mappings in this browser until you forget them.',
   },
   {
     question: 'Which platforms are supported?',

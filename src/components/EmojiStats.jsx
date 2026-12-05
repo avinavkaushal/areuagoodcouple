@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { getEmojiComparison } from '../lib/stats';
 
-function EmojiStats({ messages, senders }) {
+function EmojiStats({ messages, senders, computedStats }) {
   const { order, rows, maxVal } = useMemo(
-    () => getEmojiComparison(messages, senders),
-    [messages, senders]
+    () => computedStats ?? getEmojiComparison(messages, senders),
+    [computedStats, messages, senders]
   );
 
   return (

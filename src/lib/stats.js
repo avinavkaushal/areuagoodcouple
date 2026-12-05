@@ -1,14 +1,9 @@
 import { isUnwantedMessageText, isDeletedMessageText } from './parseChat.js';
+import { getMessageEmojis } from './emojiStats.js';
+import { DAY_MS, elapsedSequence, formatCalendarDate, getCalendarDate, makeCalendarTime } from './analysisTime.js';
 
 export { isUnwantedMessageText, isDeletedMessageText };
-
-const EMOJI_RE = /(\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)/gu;
-const NOT_EMOJI = new Set(['©', '®', '™']);
-function toEmojiKey(raw) {
-  const base = raw.replace(/[\uFE0E\uFE0F]/g, '');
-  if (NOT_EMOJI.has(base)) return null;
-  return /\p{Emoji_Presentation}/u.test(base) ? base : base + '\uFE0F';
-}
+export { getKeywordStats } from './keywordStats.js';
 
 export function buildPhraseRe(list) {
   const parts = [...new Set(list.map((w) => w.toLowerCase()))]
@@ -51,7 +46,7 @@ export function formatDuration(firstDate, lastDate) {
 export function formatSinceDate(firstDate) {
   if (!firstDate) return '';
   const date = firstDate instanceof Date ? firstDate : new Date(firstDate);
-  return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+  return formatCalendarDate(date, { month: 'short', year: 'numeric' });
 }
 
 export function getNonSystemMessages(messages) {
@@ -62,16 +57,90 @@ function getMsgDate(m) {
   return m ? m.timestamp : new Date();
 }
 
+const FULL_DATE = { day: 'numeric', month: 'long', year: 'numeric' };
+const FULL_MONTH = { month: 'long', year: 'numeric' };
+const SHORT_MONTH = { month: 'short', year: '2-digit' };
+const SHORT_DATE = { month: 'short', day: 'numeric', year: 'numeric' };
+
+function calendarDay(date) {
+  return Math.floor(date.getTime() / DAY_MS) * DAY_MS;
+}
+
+function calendarMonth(date) {
+  return makeCalendarTime(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+}
+
+function calendarDateKey(date) {
+  return date.toISOString().split('T')[0];
+}
+
+function bumpCount(counts, key) {
+  counts.set(key, (counts.get(key) || 0) + 1);
+}
+
+function getPeakPeriods(counts, dateOptions) {
+  let count = 0;
+  let dates = [];
+  for (const [date, value] of counts) {
+    if (value > count) {
+      count = value;
+      dates = [date];
+    } else if (value === count) {
+      dates.push(date);
+    }
+  }
+  if (dates.length === 0) return null;
+  const labels = dates.sort((a, b) => a - b).map((date) => formatCalendarDate(new Date(date), dateOptions));
+  return { label: labels[0], labels, count };
+}
+
+function getMonthlyTrend(counts) {
+  return [...counts].sort(([a], [b]) => a - b).map(([time, count]) => {
+    const date = new Date(time);
+    return {
+      key: calendarDateKey(date).slice(0, -3),
+      label: formatCalendarDate(date, SHORT_MONTH),
+      count,
+    };
+  });
+}
+
+function leadingSenders(p1, p2, first, second) {
+  if (first == null) return second == null ? [] : [p2];
+  if (second == null || first > second) return [p1];
+  return first < second ? [p2] : [p1, p2];
+}
+
+function countLeaders(p1, p2, first, second) {
+  return leadingSenders(p1, p2, first || null, second || null);
+}
+
+function soloLeader(leaders) {
+  return leaders.length === 1 ? leaders[0] : null;
+}
+
+export function getCalendarRange(messages) {
+  let first = Infinity;
+  let last = -Infinity;
+  for (const message of messages || []) {
+    const time = getCalendarDate(message).getTime();
+    if (!Number.isFinite(time)) continue;
+    first = Math.min(first, time);
+    last = Math.max(last, time);
+  }
+  return {
+    firstDate: Number.isFinite(first) ? new Date(first) : null,
+    lastDate: Number.isFinite(last) ? new Date(last) : null,
+  };
+}
+
 export function getEmojiStats(messages) {
   const counts = {}; // { sender: { emoji: count } }
   const validMessages = messages || [];
 
   for (const m of validMessages) {
-    const emojis = (m.text || '').match(EMOJI_RE) || [];
     if (!counts[m.sender]) counts[m.sender] = {};
-    for (const raw of emojis) {
-      const e = toEmojiKey(raw);
-      if (!e) continue;
+    for (const e of getMessageEmojis(m.text)) {
       counts[m.sender][e] = (counts[m.sender][e] || 0) + 1;
     }
   }
@@ -91,11 +160,8 @@ export function getEmojiComparison(messages, senders) {
   const validMessages = messages || [];
 
   for (const m of validMessages) {
-    const emojis = (m.text || '').match(EMOJI_RE) || [];
     if (!bySender[m.sender]) continue;
-    for (const raw of emojis) {
-      const e = toEmojiKey(raw);
-      if (!e) continue;
+    for (const e of getMessageEmojis(m.text)) {
       bySender[m.sender][e] = (bySender[m.sender][e] || 0) + 1;
       total[e] = (total[e] || 0) + 1;
     }
@@ -117,166 +183,69 @@ export function getEmojiComparison(messages, senders) {
   return { order, rows, maxVal };
 }
 
-function escapeRegExp(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-export function getKeywordStats(messages, keyword, options = {}) {
-  const wholeWord = typeof options === 'boolean' ? options : Boolean(options?.wholeWord);
-  const kw = (keyword || '').trim().toLowerCase();
-  const validMessages = messages || [];
-  if (!kw || validMessages.length === 0) return null;
-
-  const kwRe = wholeWord
-    ? new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(kw)}(?![\\p{L}\\p{N}])`, 'iu')
-    : null;
-
-  const hourCounts = new Array(24).fill(0);
-  const hitTimestamps = [];
-  let count = 0;
-
-  for (let i = 0; i < validMessages.length; i++) {
-    const m = validMessages[i];
-    const textLower = (m.text || '').toLowerCase();
-    const isHit = wholeWord ? kwRe.test(m.text || '') : textLower.includes(kw);
-    if (isHit) {
-      count++;
-      const d = getMsgDate(m);
-      const h = d.getHours();
-      hourCounts[h]++;
-      hitTimestamps.push(d.getTime());
-    }
-  }
-
-  if (count === 0) {
-    return { count: 0, topHour: null, avgGapDays: null, timelineTimestamps: [] };
-  }
-
-  let topHour = 0;
-  let maxHCount = -1;
-  for (let h = 0; h < 24; h++) {
-    if (hourCounts[h] > maxHCount) {
-      maxHCount = hourCounts[h];
-      topHour = h;
-    }
-  }
-
-  let avgGapDays = null;
-  if (hitTimestamps.length > 1) {
-    let totalGapMs = 0;
-    for (let i = 1; i < hitTimestamps.length; i++) {
-      totalGapMs += hitTimestamps[i] - hitTimestamps[i - 1];
-    }
-    avgGapDays = totalGapMs / (hitTimestamps.length - 1) / (1000 * 60 * 60 * 24);
-  }
-
-  let timelineTimestamps = [];
-  if (hitTimestamps.length <= 500) {
-    timelineTimestamps = hitTimestamps;
-  } else {
-    const step = (hitTimestamps.length - 1) / 499;
-    for (let i = 0; i < 500; i++) {
-      timelineTimestamps.push(hitTimestamps[Math.round(i * step)]);
-    }
-  }
-
-  return { count, topHour, avgGapDays, timelineTimestamps };
-}
-
 export function getHeatmapData(messages) {
   // grid[day][hour] = count, day 0=Sun..6=Sat
   const grid = Array.from({ length: 7 }, () => Array(24).fill(0));
   const validMessages = messages || [];
 
   validMessages.forEach((m) => {
-    const d = getMsgDate(m);
-    grid[d.getDay()][d.getHours()]++;
+    const d = getCalendarDate(m);
+    grid[d.getUTCDay()][d.getUTCHours()]++;
   });
   return grid;
 }
 
-const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-
 // Reusable streak helper: longest run of consecutive calendar days where matchFn(m) is true
 export function getLongestStreak(messages, matchFn) {
-  const validMessages = messages || [];
-  if (validMessages.length === 0) return 0;
-  const dayTimestamps = new Set();
+  const days = new Set();
+  let longest = 0;
+  const finishSegment = () => {
+    let previousDay;
+    let current = 0;
+    for (const day of [...days].sort((a, b) => a - b)) {
+      current = day - previousDay === DAY_MS ? current + 1 : 1;
+      longest = Math.max(longest, current);
+      previousDay = day;
+    }
+    days.clear();
+  };
 
-  for (let i = 0; i < validMessages.length; i++) {
-    const m = validMessages[i];
-    if (!matchFn || matchFn(m)) {
-      const d = getMsgDate(m);
-      const dayTs = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-      dayTimestamps.add(dayTs);
+  for (const message of elapsedSequence(messages || [])) {
+    if (message.meta?.timingUnresolved) {
+      finishSegment();
+    } else if (!matchFn || matchFn(message)) {
+      days.add(calendarDay(getCalendarDate(message)));
     }
   }
-
-  if (dayTimestamps.size === 0) return 0;
-
-  const sortedDays = Array.from(dayTimestamps).sort((a, b) => a - b);
-  let longest = 1;
-  let current = 1;
-
-  for (let i = 1; i < sortedDays.length; i++) {
-    const diff = Math.round((sortedDays[i] - sortedDays[i - 1]) / (1000 * 60 * 60 * 24));
-    if (diff === 1) {
-      current++;
-      if (current > longest) longest = current;
-    } else {
-      current = 1;
-    }
-  }
-
+  finishSegment();
   return longest;
 }
 
 export function getHighlights(messages) {
-  const validMessages = messages || [];
-  if (validMessages.length === 0) {
-    return {
-      busiestDay: null,
-      busiestMonth: null,
-      longestStreak: 0,
-      longestGapDays: 0,
-    };
+  const dayCounts = new Map();
+  const monthCounts = new Map();
+  let previousTime = null;
+  let longestGapMs = null;
+  for (const message of elapsedSequence(messages || [])) {
+    if (!message.meta?.syntheticTimingBarrier) {
+      const date = getCalendarDate(message);
+      bumpCount(dayCounts, calendarDay(date));
+      bumpCount(monthCounts, calendarMonth(date));
+    }
+
+    const time = message.meta?.timingUnresolved ? null : getMsgDate(message).getTime();
+    if (time !== null && previousTime !== null && time >= previousTime) {
+      longestGapMs = Math.max(longestGapMs ?? 0, time - previousTime);
+    }
+    previousTime = time;
   }
-
-  const dayCounts = {};
-  const monthCounts = {};
-  validMessages.forEach((m) => {
-    const d = getMsgDate(m);
-    const dKey = d.toDateString();
-    const mKey = `${d.getFullYear()}-${d.getMonth()}`;
-    dayCounts[dKey] = (dayCounts[dKey] || 0) + 1;
-    monthCounts[mKey] = (monthCounts[mKey] || 0) + 1;
-  });
-
-  const busiestDayEntry = Object.entries(dayCounts).sort((a, b) => b[1] - a[1])[0];
-  const busiestMonthEntry = Object.entries(monthCounts).sort((a, b) => b[1] - a[1])[0];
-
-  const uniqueDaysSorted = [...new Set(validMessages.map((m) => getMsgDate(m).toDateString()))]
-    .map((d) => new Date(d))
-    .sort((a, b) => a - b);
-
-  let longestGapDays = 0;
-  for (let i = 1; i < uniqueDaysSorted.length; i++) {
-    const diff = (uniqueDaysSorted[i] - uniqueDaysSorted[i - 1]) / (1000 * 60 * 60 * 24);
-    longestGapDays = Math.max(longestGapDays, diff);
-  }
-
-  const longestStreak = getLongestStreak(validMessages);
-  const [year, month] = busiestMonthEntry ? busiestMonthEntry[0].split('-').map(Number) : [null, null];
 
   return {
-    busiestDay: busiestDayEntry
-      ? { label: new Date(busiestDayEntry[0]).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' }), count: busiestDayEntry[1] }
-      : null,
-    busiestMonth: busiestMonthEntry
-      ? { label: `${MONTH_NAMES[month]} ${year}`, count: busiestMonthEntry[1] }
-      : null,
-    longestStreak,
-    longestGapDays: Math.round(longestGapDays),
+    busiestDay: getPeakPeriods(dayCounts, FULL_DATE),
+    busiestMonth: getPeakPeriods(monthCounts, FULL_MONTH),
+    longestStreak: getLongestStreak(messages),
+    longestGapMs,
+    longestGapDays: Math.round((longestGapMs ?? 0) / DAY_MS),
   };
 }
 
@@ -297,11 +266,13 @@ const STOPWORDS = new Set([
 ]);
 
 export function getWordCloudData(messages, topN = 40) {
-  const counts = {};
-  const validMessages = messages || [];
+  return summarizeWordCloud(getConversationTextMessages(messages), topN);
+}
 
-  validMessages.forEach((m) => {
-    if (!m || isMediaMessage(m) || isUnwantedMessageText(m.text)) return;
+function summarizeWordCloud(messages, topN = 40) {
+  const counts = {};
+
+  messages.forEach((m) => {
     const words =
       (m.text || '')
         .toLowerCase()
@@ -335,6 +306,10 @@ export function isMediaMessage(m) {
   );
 }
 
+function getConversationTextMessages(messages) {
+  return (messages || []).filter((message) => message && !isMediaMessage(message) && !isUnwantedMessageText(message.text));
+}
+
 export function getMediaStats(messages, senders) {
   const [p1 = 'unknown', p2 = 'unknown'] = senders && senders.length === 2 ? senders : ['unknown', 'unknown'];
   let count1 = 0;
@@ -358,7 +333,7 @@ export function getOverviewStats(messages) {
   }
   const totalMessages = validMessages.length;
   const totalWords = validMessages.reduce((sum, m) => sum + (m.text || '').trim().split(/\s+/).filter(Boolean).length, 0);
-  const uniqueDays = new Set(validMessages.map((m) => getMsgDate(m).toDateString())).size;
+  const uniqueDays = new Set(validMessages.map((m) => calendarDay(getCalendarDate(m)))).size;
   const totalMedia = validMessages.filter(isMediaMessage).length;
   const firstDate = getMsgDate(validMessages[0]);
   const lastDate = getMsgDate(validMessages[validMessages.length - 1]);
@@ -378,30 +353,34 @@ export function getPeakSlot(grid) {
   return { dayName: DAYS[best.day], hourLabel: `${h12}${period}`, count: best.count };
 }
 
-export function getCalendarHeat(messages) {
-  const validMessages = messages || [];
-  if (validMessages.length === 0) return [];
-  const firstDate = getMsgDate(validMessages[0]);
-  const lastDate = getMsgDate(validMessages[validMessages.length - 1]);
+export function getCalendarBuckets(messages) {
+  const counts = new Map();
+  let firstDay = Infinity;
+  let lastDay = -Infinity;
+  let maxCount = 1;
+  for (const message of messages || []) {
+    const day = calendarDay(getCalendarDate(message));
+    const count = (counts.get(day) || 0) + 1;
+    counts.set(day, count);
+    firstDay = Math.min(firstDay, day);
+    lastDay = Math.max(lastDay, day);
+    maxCount = Math.max(maxCount, count);
+  }
+  return {
+    firstDay: Number.isFinite(firstDay) ? firstDay : null,
+    lastDay: Number.isFinite(lastDay) ? lastDay : null,
+    maxCount,
+    counts,
+  };
+}
 
-  const countsByDay = {};
-  validMessages.forEach((m) => {
-    const d = getMsgDate(m);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    countsByDay[key] = (countsByDay[key] || 0) + 1;
-  });
+export function getCalendarHeat(messages) {
+  const { firstDay, lastDay, counts } = getCalendarBuckets(messages);
+  if (firstDay === null) return [];
 
   const result = [];
-  const cur = new Date(firstDate.getFullYear(), firstDate.getMonth(), firstDate.getDate());
-  const end = new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate());
-
-  while (cur <= end) {
-    const key = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
-    result.push({
-      date: new Date(cur),
-      count: countsByDay[key] || 0,
-    });
-    cur.setDate(cur.getDate() + 1);
+  for (let day = firstDay; day <= lastDay; day += DAY_MS) {
+    result.push({ date: new Date(day), count: counts.get(day) || 0 });
   }
 
   return result;
@@ -409,25 +388,28 @@ export function getCalendarHeat(messages) {
 
 export function getInitiatorStats(messages, senders) {
   const [p1 = 'unknown', p2 = 'unknown'] = senders && senders.length === 2 ? senders : ['unknown', 'unknown'];
-  const firstMsgByDay = {}; // { YYYY-MM-DD: sender }
+  const firstMsgByDay = new Map();
   const validMessages = messages || [];
 
   const QUIET_MS = 3 * 60 * 60 * 1000;
   let prevT = -Infinity;
   validMessages.forEach((m) => {
-    const d = getMsgDate(m);
-    const t = d.getTime();
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    // first message of the day that also follows a real silence (not midnight spillover)
-    if (!firstMsgByDay[key] && t - prevT > QUIET_MS) {
-      firstMsgByDay[key] = m.sender;
+    if (m.meta?.timingUnresolved) {
+      prevT = null;
+      return;
+    }
+    const t = getMsgDate(m).getTime();
+    const key = calendarDay(getCalendarDate(m));
+    // Count the first message after a quiet interval in each calendar day.
+    if (prevT !== null && !firstMsgByDay.has(key) && t - prevT > QUIET_MS) {
+      firstMsgByDay.set(key, m.sender);
     }
     prevT = t;
   });
 
   let count1 = 0;
   let count2 = 0;
-  Object.values(firstMsgByDay).forEach((sender) => {
+  firstMsgByDay.forEach((sender) => {
     if (sender === p1) count1++;
     else if (sender === p2) count2++;
   });
@@ -437,23 +419,24 @@ export function getInitiatorStats(messages, senders) {
   const p2Pct = total > 0 ? 100 - p1Pct : 0;
 
   return {
+    leaders: countLeaders(p1, p2, count1, count2),
     p1: { name: p1, count: count1, pct: p1Pct },
     p2: { name: p2, count: count2, pct: p2Pct },
   };
 }
 
 export function getLongestMessage(messages, senders) {
+  return summarizeLongestMessage(getConversationTextMessages(messages), senders);
+}
+
+function summarizeLongestMessage(messages, senders) {
   const defaultSender = senders && senders[0] ? senders[0] : 'unknown';
-  const validMessages = (messages || []).filter((m) => !isMediaMessage(m) && !isUnwantedMessageText(m.text));
-  if (validMessages.length === 0) {
-    return { text: '', wordCount: 0, sender: defaultSender, date: new Date() };
-  }
 
   let best = null;
   let maxWords = -1;
 
-  validMessages.forEach((m) => {
-    const words = (m.text || '').trim().split(/\s+/).filter(Boolean).length;
+  messages.forEach((m) => {
+    const words = m.text.trim().split(/\s+/).length;
     if (words > maxWords) {
       maxWords = words;
       best = m;
@@ -472,6 +455,7 @@ export function getLongestMessage(messages, senders) {
     wordCount: maxWords,
     sender: best.sender,
     date: getMsgDate(best),
+    formattedDate: formatCalendarDate(getCalendarDate(best), FULL_DATE),
   };
 }
 
@@ -484,8 +468,7 @@ export function getLateNightStats(messages, senders) {
   const validMessages = messages || [];
 
   validMessages.forEach((m) => {
-    const d = getMsgDate(m);
-    const h = d.getHours();
+    const h = getCalendarDate(m).getUTCHours();
     const isLate = h >= 0 && h < 4;
     if (m.sender === p1) {
       count1Total++;
@@ -506,15 +489,17 @@ export function getLateNightStats(messages, senders) {
 }
 
 export function getVerbosityStats(messages, senders) {
+  return summarizeVerbosity(getConversationTextMessages(messages), senders);
+}
+
+function summarizeVerbosity(messages, senders) {
   const [p1 = 'unknown', p2 = 'unknown'] = senders && senders.length === 2 ? senders : ['unknown', 'unknown'];
   let words1 = 0;
   let msgs1 = 0;
   let words2 = 0;
   let msgs2 = 0;
-  const validMessages = (messages || []).filter((m) => !isMediaMessage(m) && !isUnwantedMessageText(m.text));
-
-  validMessages.forEach((m) => {
-    const words = (m.text || '').trim().split(/\s+/).filter(Boolean).length;
+  messages.forEach((m) => {
+    const words = m.text.trim().split(/\s+/).length;
     if (m.sender === p1) {
       words1 += words;
       msgs1++;
@@ -530,6 +515,22 @@ export function getVerbosityStats(messages, senders) {
   return {
     p1: { name: p1, avg: avg1 },
     p2: { name: p2, avg: avg2 },
+  };
+}
+
+export function getStoryTextStats(messages, senders, platforms) {
+  const conversation = getConversationTextMessages(messages);
+  const emptyVerbosity = summarizeVerbosity([], senders);
+  const verbosity = { all: summarizeVerbosity(conversation, senders), empty: emptyVerbosity };
+  for (const platform of platforms) {
+    verbosity[platform] = platforms.length === 1
+      ? verbosity.all
+      : summarizeVerbosity(conversation.filter((message) => (message.platform || 'whatsapp') === platform), senders);
+  }
+  return {
+    verbosity,
+    longest: summarizeLongestMessage(conversation, senders),
+    wordCloud: summarizeWordCloud(conversation),
   };
 }
 
@@ -555,61 +556,57 @@ export function formatResponseTime(ms) {
 // 1. Response Time
 export function getResponseTimeStats(messages, senders) {
   const [p1 = 'unknown', p2 = 'unknown'] = senders && senders.length === 2 ? senders : ['unknown', 'unknown'];
-  const data = {
-    [p1]: { sumMs: 0, count: 0, longestGapMs: 0, longestGapDate: null },
-    [p2]: { sumMs: 0, count: 0, longestGapMs: 0, longestGapDate: null },
-  };
-
+  const data = new Map([p1, p2].map((sender) => [sender, { sumMs: 0, count: 0, longestGapMs: null, longestGapMessage: null }]));
   const MAX_REPLY_GAP = 12 * 60 * 60 * 1000; // 12 hours
-  const validMessages = messages || [];
+  const previousByPlatform = new Map();
+  for (const current of elapsedSequence(messages || [])) {
+    const platform = current.platform || 'whatsapp';
+    if (current.meta?.timingUnresolved) {
+      previousByPlatform.delete(platform);
+      continue;
+    }
+    const previous = previousByPlatform.get(platform);
+    previousByPlatform.set(platform, current);
+    if (!previous || previous.sender === current.sender || !data.has(previous.sender)) continue;
+    const reply = data.get(current.sender);
+    if (!reply) continue;
 
-  if (validMessages.length > 1) {
-    for (let i = 1; i < validMessages.length; i++) {
-      const prev = validMessages[i - 1];
-      const curr = validMessages[i];
-      if (curr.sender !== prev.sender) {
-        const replier = curr.sender;
-        if (data[replier]) {
-          const currTime = getMsgDate(curr).getTime();
-          const prevTime = getMsgDate(prev).getTime();
-          const gapMs = Math.max(0, currTime - prevTime);
-          if (gapMs <= MAX_REPLY_GAP) {
-            data[replier].sumMs += gapMs;
-            data[replier].count++;
-          }
-          if (gapMs > data[replier].longestGapMs) {
-            data[replier].longestGapMs = gapMs;
-            data[replier].longestGapDate = getMsgDate(curr);
-          }
-        }
-      }
+    const gapMs = getMsgDate(current) - getMsgDate(previous);
+    if (!Number.isFinite(gapMs) || gapMs < 0) continue;
+    if (gapMs <= MAX_REPLY_GAP) {
+      reply.sumMs += gapMs;
+      reply.count++;
+    }
+    if (reply.longestGapMs === null || gapMs > reply.longestGapMs) {
+      reply.longestGapMs = gapMs;
+      reply.longestGapMessage = current;
     }
   }
 
-  const p1Avg = data[p1].count > 0 ? Math.round(data[p1].sumMs / data[p1].count) : 0;
-  const p2Avg = data[p2].count > 0 ? Math.round(data[p2].sumMs / data[p2].count) : 0;
+  const average = ({ sumMs, count }) => count > 0 ? sumMs / count : null;
+  const p1Avg = average(data.get(p1));
+  const p2Avg = average(data.get(p2));
+  const fasterSenders = leadingSenders(p1, p2, p1Avg === null ? null : -p1Avg, p2Avg === null ? null : -p2Avg);
+  const describeReply = (sender, avg) => {
+    const { longestGapMs, longestGapMessage, count } = data.get(sender);
+    return {
+      name: sender,
+      avgReplyMs: avg === null ? null : Math.round(avg),
+      formattedAvg: avg === null ? 'No reply samples' : formatResponseTime(avg),
+      longestGapMs,
+      formattedLongestGap: longestGapMs === null ? 'No reply samples' : formatResponseTime(longestGapMs),
+      longestGapDate: longestGapMessage ? getMsgDate(longestGapMessage) : null,
+      formattedLongestGapDate: longestGapMessage ? formatCalendarDate(getCalendarDate(longestGapMessage), SHORT_DATE) : null,
+      replyCount: count,
+    };
+  };
 
   return {
-    [p1]: {
-      name: p1,
-      avgReplyMs: p1Avg,
-      formattedAvg: formatResponseTime(p1Avg),
-      longestGapMs: data[p1].longestGapMs,
-      formattedLongestGap: formatResponseTime(data[p1].longestGapMs),
-      longestGapDate: data[p1].longestGapDate,
-      replyCount: data[p1].count,
-    },
-    [p2]: {
-      name: p2,
-      avgReplyMs: p2Avg,
-      formattedAvg: formatResponseTime(p2Avg),
-      longestGapMs: data[p2].longestGapMs,
-      formattedLongestGap: formatResponseTime(data[p2].longestGapMs),
-      longestGapDate: data[p2].longestGapDate,
-      replyCount: data[p2].count,
-    },
+    [p1]: describeReply(p1, p1Avg),
+    [p2]: describeReply(p2, p2Avg),
     order: [p1, p2],
-    fasterSender: p1Avg > 0 && p2Avg > 0 ? (p1Avg <= p2Avg ? p1 : p2) : p1Avg > 0 ? p1 : p2Avg > 0 ? p2 : null,
+    fasterSender: soloLeader(fasterSenders),
+    fasterSenders,
   };
 }
 
@@ -621,7 +618,9 @@ export function getMilestoneStats(messages, senders) {
   let totalWords = 0;
   const msgsBySender = { [p1]: 0, [p2]: 0 };
   const wordsBySender = { [p1]: 0, [p2]: 0 };
-  const dayCounts = {};
+  const dayCounts = new Map();
+  let firstDay = Infinity;
+  let lastDay = -Infinity;
 
   for (let i = 0; i < validMessages.length; i++) {
     const m = validMessages[i];
@@ -631,25 +630,18 @@ export function getMilestoneStats(messages, senders) {
       msgsBySender[m.sender]++;
       wordsBySender[m.sender] += words;
     }
-    const dKey = getMsgDate(m).toDateString();
-    dayCounts[dKey] = (dayCounts[dKey] || 0) + 1;
+    const day = calendarDay(getCalendarDate(m));
+    bumpCount(dayCounts, day);
+    firstDay = Math.min(firstDay, day);
+    lastDay = Math.max(lastDay, day);
   }
 
-  const firstDate = validMessages[0] ? getMsgDate(validMessages[0]) : null;
-  const lastDate = validMessages[validMessages.length - 1] ? getMsgDate(validMessages[validMessages.length - 1]) : null;
-  const daySpan = firstDate && lastDate
-    ? Math.max(1, Math.round((new Date(lastDate) - new Date(firstDate)) / (1000 * 60 * 60 * 24)))
-    : 1;
+  const daySpan = totalMessages > 0 ? (lastDay - firstDay) / DAY_MS + 1 : 1;
 
   const avgMessagesPerDay = totalMessages > 0 ? +(totalMessages / daySpan).toFixed(1) : 0;
 
-  const busiestDayEntry = Object.entries(dayCounts).sort((a, b) => b[1] - a[1])[0];
-  const busiestDay = busiestDayEntry
-    ? {
-        date: new Date(busiestDayEntry[0]).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' }),
-        count: busiestDayEntry[1],
-      }
-    : null;
+  const peakDay = getPeakPeriods(dayCounts, FULL_DATE);
+  const busiestDay = peakDay ? { date: peakDay.label, dates: peakDay.labels, count: peakDay.count } : null;
 
   const longestDailyStreak = getLongestStreak(validMessages);
 
@@ -681,7 +673,7 @@ export function getLoveWordStats(messages, senders) {
   });
 
   const totals = { [p1]: 0, [p2]: 0, overall: 0 };
-  const monthlyCounts = {};
+  const monthlyCounts = new Map();
   const validMessages = messages || [];
 
   for (let i = 0; i < validMessages.length; i++) {
@@ -696,9 +688,8 @@ export function getLoveWordStats(messages, senders) {
       if (totals[m.sender] !== undefined) totals[m.sender]++;
       totals.overall++;
     }
-    const d = getMsgDate(m);
-    const mKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    monthlyCounts[mKey] = (monthlyCounts[mKey] || 0) + 1;
+    const month = calendarMonth(getCalendarDate(m));
+    bumpCount(monthlyCounts, month);
   }
 
   const leaderboard = Object.entries(wordCounts)
@@ -713,30 +704,20 @@ export function getLoveWordStats(messages, senders) {
 
   const topWord = leaderboard[0] || null;
   const loveComparison = wordCounts['love'] || { [p1]: 0, [p2]: 0, total: 0 };
-  const whoSaysLoveMore = loveComparison[p1] === loveComparison[p2] ? null : loveComparison[p1] > loveComparison[p2] ? p1 : p2;
-  const whoSaysMoreOverall = totals[p1] === totals[p2] ? null : totals[p1] > totals[p2] ? p1 : p2;
-
-  const monthlyTrend = Object.entries(monthlyCounts)
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([key, count]) => {
-      const [year, month] = key.split('-');
-      const date = new Date(parseInt(year, 10), parseInt(month, 10) - 1, 1);
-      return {
-        key,
-        label: date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
-        count,
-      };
-    });
+  const loveLeaders = countLeaders(p1, p2, loveComparison[p1], loveComparison[p2]);
+  const overallLeaders = countLeaders(p1, p2, totals[p1], totals[p2]);
 
   return {
     senders: [p1, p2],
     totals,
     leaderboard,
     topWord,
-    whoSaysLoveMore,
-    whoSaysMoreOverall,
+    whoSaysLoveMore: soloLeader(loveLeaders),
+    whoSaysMoreOverall: soloLeader(overallLeaders),
+    loveLeaders,
+    overallLeaders,
     loveComparison,
-    monthlyTrend,
+    monthlyTrend: getMonthlyTrend(monthlyCounts),
   };
 }
 
@@ -782,8 +763,9 @@ export function getRandomMemory(messages) {
   const windowMsgs = [primaryMsg];
 
   // Scan backwards for the closest valid conversational message within 15 minutes
-  for (let step = 1; step <= 3 && randIdx - step >= 0; step++) {
+  for (let step = 1; !primaryMsg.meta?.timingUnresolved && step <= 3 && randIdx - step >= 0; step++) {
     const prev = validMessages[randIdx - step];
+    if (prev.meta?.timingUnresolved) break;
     const prevDate = getMsgDate(prev);
     if (Math.abs(primaryDate.getTime() - prevDate.getTime()) >= 15 * 60 * 1000) {
       break;
@@ -795,9 +777,10 @@ export function getRandomMemory(messages) {
   }
 
   // Scan forwards for the closest valid conversational message within 15 minutes
-  if (windowMsgs.length < 3) {
+  if (!primaryMsg.meta?.timingUnresolved && windowMsgs.length < 3) {
     for (let step = 1; step <= 3 && randIdx + step < validMessages.length; step++) {
       const next = validMessages[randIdx + step];
+      if (next.meta?.timingUnresolved) break;
       const nextDate = getMsgDate(next);
       if (Math.abs(nextDate.getTime() - primaryDate.getTime()) >= 15 * 60 * 1000) {
         break;
@@ -809,15 +792,16 @@ export function getRandomMemory(messages) {
     }
   }
 
+  const calendarDate = getCalendarDate(primaryMsg);
   return {
     id: `${randIdx}-${Date.now()}-${Math.random()}`,
-    date: primaryDate.toLocaleDateString('en-US', {
+    date: formatCalendarDate(calendarDate, {
       weekday: 'short',
       month: 'short',
       day: 'numeric',
       year: 'numeric',
     }),
-    time: primaryDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+    time: calendarDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }),
     messages: windowMsgs,
     primarySender: primaryMsg.sender,
   };
@@ -853,8 +837,8 @@ export function getCalloutStats(messages, senders) {
     }
   }
 
-  const morningLeader = morningCounts[p1] === morningCounts[p2] ? null : morningCounts[p1] > morningCounts[p2] ? p1 : p2;
-  const nightLeader = nightCounts[p1] === nightCounts[p2] ? null : nightCounts[p1] > nightCounts[p2] ? p1 : p2;
+  const morningLeaders = countLeaders(p1, p2, morningCounts[p1], morningCounts[p2]);
+  const nightLeaders = countLeaders(p1, p2, nightCounts[p1], nightCounts[p2]);
 
   const longestMorningStreak = getLongestStreak(validMessages, (m) => matchesAnyPhrase(m.text, MORNING_RE));
   const longestNightStreak = getLongestStreak(validMessages, (m) => matchesAnyPhrase(m.text, NIGHT_RE));
@@ -863,12 +847,14 @@ export function getCalloutStats(messages, senders) {
     senders: [p1, p2],
     morning: {
       counts: morningCounts,
-      leader: morningLeader,
+      leader: soloLeader(morningLeaders),
+      leaders: morningLeaders,
       longestStreak: longestMorningStreak,
     },
     night: {
       counts: nightCounts,
-      leader: nightLeader,
+      leader: soloLeader(nightLeaders),
+      leaders: nightLeaders,
       longestStreak: longestNightStreak,
     },
   };
@@ -895,43 +881,40 @@ export function getReelStats(messages, senders) {
   // 1. Reel count per person
   let count1 = 0;
   let count2 = 0;
-  const monthlyCounts = {};
-  const dailyCounts = {};
+  const monthlyCounts = new Map();
+  const dailyCounts = new Map();
 
   reelMessages.forEach((m) => {
     if (m.sender === p1) count1++;
     else if (m.sender === p2) count2++;
 
-    const d = getMsgDate(m);
-    const mKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    const dKey = d.toDateString();
-
-    monthlyCounts[mKey] = (monthlyCounts[mKey] || 0) + 1;
-    dailyCounts[dKey] = (dailyCounts[dKey] || 0) + 1;
+    const date = getCalendarDate(m);
+    bumpCount(monthlyCounts, calendarMonth(date));
+    bumpCount(dailyCounts, calendarDay(date));
   });
 
   const totalReels = count1 + count2;
   const p1Pct = totalReels > 0 ? Math.round((count1 / totalReels) * 100) : 0;
   const p2Pct = totalReels > 0 ? 100 - p1Pct : 0;
-  const leader = count1 >= count2 ? p1 : p2;
+  const leaders = countLeaders(p1, p2, count1, count2);
 
   // 2. Reel ping-pong streak:
   // Longest run of reels sent back-and-forth alternately (Aru -> Avu -> Aru -> Avu...)
   // with no reel from the same person twice in a row breaking the streak.
   let maxStreak = 0;
-  let maxStartDate = null;
-  let maxEndDate = null;
+  let maxStart = null;
+  let maxEnd = null;
 
   if (reelMessages.length === 1) {
     maxStreak = 1;
-    maxStartDate = getMsgDate(reelMessages[0]);
-    maxEndDate = getMsgDate(reelMessages[0]);
+    maxStart = reelMessages[0];
+    maxEnd = reelMessages[0];
   } else if (reelMessages.length > 1) {
     let currentStreak = 1;
     let currentStart = reelMessages[0];
     maxStreak = 1;
-    maxStartDate = getMsgDate(reelMessages[0]);
-    maxEndDate = getMsgDate(reelMessages[0]);
+    maxStart = reelMessages[0];
+    maxEnd = reelMessages[0];
 
     for (let i = 1; i < reelMessages.length; i++) {
       const prevMsg = reelMessages[i - 1];
@@ -941,8 +924,8 @@ export function getReelStats(messages, senders) {
         currentStreak++;
         if (currentStreak > maxStreak) {
           maxStreak = currentStreak;
-          maxStartDate = getMsgDate(currentStart);
-          maxEndDate = getMsgDate(currMsg);
+          maxStart = currentStart;
+          maxEnd = currMsg;
         }
       } else {
         currentStreak = 1;
@@ -951,63 +934,23 @@ export function getReelStats(messages, senders) {
     }
   }
 
-  // 3. Most active reel period
-  const busiestMonthEntry = Object.entries(monthlyCounts).sort((a, b) => b[1] - a[1])[0];
-  const busiestDayEntry = Object.entries(dailyCounts).sort((a, b) => b[1] - a[1])[0];
-
-  const busiestMonth = busiestMonthEntry
-    ? (() => {
-        const [year, month] = busiestMonthEntry[0].split('-').map(Number);
-        return {
-          label: `${MONTH_NAMES[month - 1]} ${year}`,
-          count: busiestMonthEntry[1],
-        };
-      })()
-    : null;
-
-  const busiestDay = busiestDayEntry
-    ? {
-        label: new Date(busiestDayEntry[0]).toLocaleDateString('en-US', {
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric',
-        }),
-        count: busiestDayEntry[1],
-      }
-    : null;
-
-  const monthlyTrend = Object.entries(monthlyCounts)
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([key, count]) => {
-      const [year, month] = key.split('-');
-      const date = new Date(parseInt(year, 10), parseInt(month, 10) - 1, 1);
-      return {
-        key,
-        label: date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
-        count,
-      };
-    });
-
   return {
     senders: [p1, p2],
     totalReels,
     p1: { name: p1, count: count1, pct: p1Pct },
     p2: { name: p2, count: count2, pct: p2Pct },
-    leader,
+    leader: soloLeader(leaders),
+    leaders,
     streak: {
       length: maxStreak,
-      startDate: maxStartDate,
-      endDate: maxEndDate,
-      formattedStartDate: maxStartDate
-        ? maxStartDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-        : null,
-      formattedEndDate: maxEndDate
-        ? maxEndDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-        : null,
+      startDate: maxStart ? getMsgDate(maxStart) : null,
+      endDate: maxEnd ? getMsgDate(maxEnd) : null,
+      formattedStartDate: maxStart ? formatCalendarDate(getCalendarDate(maxStart), SHORT_DATE) : null,
+      formattedEndDate: maxEnd ? formatCalendarDate(getCalendarDate(maxEnd), SHORT_DATE) : null,
     },
-    busiestMonth,
-    busiestDay,
-    monthlyTrend,
+    busiestMonth: getPeakPeriods(monthlyCounts, FULL_MONTH),
+    busiestDay: getPeakPeriods(dailyCounts, FULL_DATE),
+    monthlyTrend: getMonthlyTrend(monthlyCounts),
   };
 }
 
@@ -1078,14 +1021,15 @@ export function getMediaBreakdownStats(messages, senders) {
     totalMediaShared: bySender[p1].totalMediaShared + bySender[p2].totalMediaShared,
   };
 
-  const leader = bySender[p1].totalMediaShared >= bySender[p2].totalMediaShared ? p1 : p2;
+  const leaders = countLeaders(p1, p2, bySender[p1].totalMediaShared, bySender[p2].totalMediaShared);
 
   return {
     senders: [p1, p2],
     [p1]: bySender[p1],
     [p2]: bySender[p2],
     totals,
-    leader,
+    leader: soloLeader(leaders),
+    leaders,
   };
 }
 
@@ -1145,20 +1089,22 @@ export function getReactionStats(messages, senders) {
     const latestByActor = new Map();
     for (const r of rawReactions) {
       const actor = r.actor || r.sender;
-      if (!actor) continue;
-      latestByActor.set(actor, r);
+      if (!actor || !(r.emoji || r.reaction)) continue;
+      const time = r.timestamp instanceof Date ? r.timestamp.getTime() : NaN;
+      const previous = latestByActor.get(actor);
+      // Keep the last occurrence only when the timestamps are absent or equal.
+      if (!previous || !Number.isFinite(previous.time) || time >= previous.time) {
+        latestByActor.set(actor, { reaction: r, time });
+      }
     }
-
-    const dedupedReactions = Array.from(latestByActor.values());
 
     let p1ReactedToThisMsg = false;
     let p2ReactedToThisMsg = false;
 
-    for (const r of dedupedReactions) {
-      const actor = r.actor || r.sender;
+    for (const [actor, { reaction: r, time }] of latestByActor) {
       const rawEmoji = r.emoji || r.reaction;
-      if (!rawEmoji) continue;
       const emoji = rawEmoji.replace(/[\uFE0E\uFE0F]/g, '') === '❤' ? '❤️' : rawEmoji;
+      if (Number.isFinite(time)) anyReactionHasTimestamp = true;
 
       if (actor === p1) reactionsSent1++;
       else if (actor === p2) reactionsSent2++;
@@ -1171,10 +1117,9 @@ export function getReactionStats(messages, senders) {
           p1ReactedToThisMsg = true;
 
           // Latency check
-          if (r.timestamp instanceof Date && m.timestamp instanceof Date) {
-            anyReactionHasTimestamp = true;
-            const diffMs = r.timestamp.getTime() - m.timestamp.getTime();
-            if (diffMs >= 0 && diffMs < 14 * 24 * 60 * 60 * 1000) {
+          if (Number.isFinite(time) && !m.meta?.timingUnresolved && m.timestamp instanceof Date) {
+            const diffMs = time - m.timestamp.getTime();
+            if (diffMs >= 0 && diffMs < 14 * DAY_MS) {
               latencySumMs1 += diffMs;
               latencyCount1++;
               if (diffMs < fastestMs1) fastestMs1 = diffMs;
@@ -1186,10 +1131,9 @@ export function getReactionStats(messages, senders) {
           p2ReactedToThisMsg = true;
 
           // Latency check
-          if (r.timestamp instanceof Date && m.timestamp instanceof Date) {
-            anyReactionHasTimestamp = true;
-            const diffMs = r.timestamp.getTime() - m.timestamp.getTime();
-            if (diffMs >= 0 && diffMs < 14 * 24 * 60 * 60 * 1000) {
+          if (Number.isFinite(time) && !m.meta?.timingUnresolved && m.timestamp instanceof Date) {
+            const diffMs = time - m.timestamp.getTime();
+            if (diffMs >= 0 && diffMs < 14 * DAY_MS) {
               latencySumMs2 += diffMs;
               latencyCount2++;
               if (diffMs < fastestMs2) fastestMs2 = diffMs;
@@ -1211,12 +1155,12 @@ export function getReactionStats(messages, senders) {
   const totalReactionsSent = reactionsSent1 + reactionsSent2;
   const p1SentPct = totalReactionsSent > 0 ? Math.round((reactionsSent1 / totalReactionsSent) * 100) : 0;
   const p2SentPct = totalReactionsSent > 0 ? 100 - p1SentPct : 0;
-  const reactionsSentLeader = reactionsSent1 >= reactionsSent2 ? p1 : p2;
+  const reactionsSentLeaders = countLeaders(p1, p2, reactionsSent1, reactionsSent2);
 
   // Reaction rates:
-  const p1ReactionRate = totalSent1 > 0 ? +((reactedSent1 / totalSent1) * 100).toFixed(1) : 0;
-  const p2ReactionRate = totalSent2 > 0 ? +((reactedSent2 / totalSent2) * 100).toFixed(1) : 0;
-  const reactionRateLeader = p1ReactionRate >= p2ReactionRate ? p1 : p2;
+  const p1ReactionRate = totalSent1 > 0 ? reactedSent1 / totalSent1 : 0;
+  const p2ReactionRate = totalSent2 > 0 ? reactedSent2 / totalSent2 : 0;
+  const reactionRateLeaders = countLeaders(p1, p2, p1ReactionRate, p2ReactionRate);
 
   // Most used reaction emoji per person
   const sortedP1Emojis = Object.entries(bySenderToOther[p1]).sort((a, b) => b[1] - a[1]);
@@ -1251,20 +1195,22 @@ export function getReactionStats(messages, senders) {
     reactionsSent: {
       [p1]: { count: reactionsSent1, pct: p1SentPct },
       [p2]: { count: reactionsSent2, pct: p2SentPct },
-      leader: reactionsSentLeader,
+      leader: soloLeader(reactionsSentLeaders),
+      leaders: reactionsSentLeaders,
     },
     reactionRates: {
       [p1]: {
-        rate: p1ReactionRate,
+        rate: +(p1ReactionRate * 100).toFixed(1),
         messagesReacted: reactedSent1,
         totalMessages: totalSent1,
       },
       [p2]: {
-        rate: p2ReactionRate,
+        rate: +(p2ReactionRate * 100).toFixed(1),
         messagesReacted: reactedSent2,
         totalMessages: totalSent2,
       },
-      leader: reactionRateLeader,
+      leader: soloLeader(reactionRateLeaders),
+      leaders: reactionRateLeaders,
     },
     topEmoji: {
       [p1]: p1TopEmoji,
@@ -1317,6 +1263,9 @@ export function getCrossPlatformStats(messages, loadedPlatforms = {}) {
     instagram: { first: null, last: null },
   };
 
+  const dayMap = new Map();
+  let earliestMsg = null;
+  let earliestTime = Infinity;
   for (const m of validMessages) {
     const p = m.platform || 'whatsapp';
     if (platformCounts[p] == null) {
@@ -1332,6 +1281,20 @@ export function getCrossPlatformStats(messages, loadedPlatforms = {}) {
     if (!platformDates[p].last || d > platformDates[p].last) {
       platformDates[p].last = d;
     }
+    const time = d.getTime();
+    if (time < earliestTime) {
+      earliestTime = time;
+      earliestMsg = m;
+    }
+
+    const dayKey = calendarDay(getCalendarDate(m));
+    let day = dayMap.get(dayKey);
+    if (!day) {
+      day = { date: new Date(dayKey), total: 0, whatsapp: 0, telegram: 0, instagram: 0 };
+      dayMap.set(dayKey, day);
+    }
+    day.total++;
+    day[p] = (day[p] || 0) + 1;
   }
 
   if (loadedPlatforms && typeof loadedPlatforms === 'object') {
@@ -1365,20 +1328,10 @@ export function getCrossPlatformStats(messages, loadedPlatforms = {}) {
     .sort((a, b) => b.count - a.count);
 
   // 1. Absolute first message ever across all loaded platforms
-  let earliestMsg = null;
-  let earliestTime = Infinity;
-
-  for (const m of validMessages) {
-    const t = getMsgDate(m).getTime();
-    if (t < earliestTime) {
-      earliestTime = t;
-      earliestMsg = m;
-    }
-  }
-
   let firstMessage = null;
   if (earliestMsg) {
     const d = getMsgDate(earliestMsg);
+    const calendarDate = getCalendarDate(earliestMsg);
     firstMessage = {
       id: earliestMsg.id,
       sender: earliestMsg.sender,
@@ -1391,99 +1344,56 @@ export function getCrossPlatformStats(messages, loadedPlatforms = {}) {
           : 'WhatsApp',
       text: earliestMsg.text || '',
       timestamp: d,
-      formattedDate: d.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-      formattedTime: d.toLocaleTimeString('en-US', {
+      formattedDate: formatCalendarDate(calendarDate, SHORT_DATE),
+      formattedTime: calendarDate.toLocaleTimeString('en-US', {
         hour: 'numeric',
         minute: '2-digit',
+        timeZone: 'UTC',
       }),
     };
   }
 
-  // 2. Busiest single day combined across all platforms
-  const dayMap = {};
-  for (const m of validMessages) {
-    const d = getMsgDate(m);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    if (!dayMap[key]) {
-      dayMap[key] = {
-        dateKey: key,
-        date: d,
-        total: 0,
-        whatsapp: 0,
-        telegram: 0,
-        instagram: 0,
-      };
-    }
-    const p = m.platform || 'whatsapp';
-    dayMap[key].total++;
-    if (dayMap[key][p] != null) {
-      dayMap[key][p]++;
-    } else {
-      dayMap[key][p] = 1;
-    }
-  }
-
+  // 2. Busiest days and 3. platform migration share the same calendar day counts.
+  const monthMap = {};
   let maxDayTotal = 0;
-  let busiestDayObj = null;
-  for (const key of Object.keys(dayMap)) {
-    if (dayMap[key].total > maxDayTotal) {
-      maxDayTotal = dayMap[key].total;
-      busiestDayObj = dayMap[key];
+  let peakDays = [];
+  for (const day of dayMap.values()) {
+    if (day.total > maxDayTotal) {
+      maxDayTotal = day.total;
+      peakDays = [day];
+    } else if (day.total === maxDayTotal) {
+      peakDays.push(day);
     }
+
+    const monthKey = calendarDateKey(day.date).slice(0, -3);
+    const month = monthMap[monthKey] ??= {
+      date: new Date(calendarMonth(day.date)), total: 0, whatsapp: 0, telegram: 0, instagram: 0,
+    };
+    month.total += day.total;
+    month.whatsapp += day.whatsapp;
+    month.telegram += day.telegram;
+    month.instagram += day.instagram;
   }
 
-  let busiestDay = null;
-  if (busiestDayObj) {
-    const bTotal = busiestDayObj.total;
-    busiestDay = {
-      dateKey: busiestDayObj.dateKey,
+  const busiestDays = peakDays.sort((a, b) => a.date - b.date).map((day) => {
+    const bTotal = day.total;
+    return {
+      dateKey: calendarDateKey(day.date),
       total: bTotal,
-      formattedDate: busiestDayObj.date.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-      weekday: busiestDayObj.date.toLocaleDateString('en-US', { weekday: 'long' }),
+      formattedDate: formatCalendarDate(day.date, SHORT_DATE),
+      weekday: formatCalendarDate(day.date, { weekday: 'long' }),
       breakdown: {
-        whatsapp: busiestDayObj.whatsapp || 0,
-        telegram: busiestDayObj.telegram || 0,
-        instagram: busiestDayObj.instagram || 0,
+        whatsapp: day.whatsapp,
+        telegram: day.telegram,
+        instagram: day.instagram,
       },
       shares: {
-        whatsapp: bTotal > 0 ? Math.round(((busiestDayObj.whatsapp || 0) / bTotal) * 100) : 0,
-        telegram: bTotal > 0 ? Math.round(((busiestDayObj.telegram || 0) / bTotal) * 100) : 0,
-        instagram: bTotal > 0 ? Math.round(((busiestDayObj.instagram || 0) / bTotal) * 100) : 0,
+        whatsapp: Math.round((day.whatsapp / bTotal) * 100),
+        telegram: Math.round((day.telegram / bTotal) * 100),
+        instagram: Math.round((day.instagram / bTotal) * 100),
       },
     };
-  }
-
-  // 3. Platform migration chart (monthly bins)
-  const monthMap = {};
-  for (const m of validMessages) {
-    const d = getMsgDate(m);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    if (!monthMap[key]) {
-      monthMap[key] = {
-        monthKey: key,
-        date: new Date(d.getFullYear(), d.getMonth(), 1),
-        total: 0,
-        whatsapp: 0,
-        telegram: 0,
-        instagram: 0,
-      };
-    }
-    const p = m.platform || 'whatsapp';
-    monthMap[key].total++;
-    if (monthMap[key][p] != null) {
-      monthMap[key][p]++;
-    } else {
-      monthMap[key][p] = 1;
-    }
-  }
+  });
 
   const sortedMonthKeys = Object.keys(monthMap).sort();
   const migrationTimeline = sortedMonthKeys.map((key) => {
@@ -1491,8 +1401,8 @@ export function getCrossPlatformStats(messages, loadedPlatforms = {}) {
     const total = item.total;
     return {
       monthKey: key,
-      label: item.date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
-      fullLabel: item.date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+      label: formatCalendarDate(item.date, SHORT_MONTH),
+      fullLabel: formatCalendarDate(item.date, FULL_MONTH),
       total,
       whatsapp: item.whatsapp || 0,
       telegram: item.telegram || 0,
@@ -1537,7 +1447,8 @@ export function getCrossPlatformStats(messages, loadedPlatforms = {}) {
     totalMessages,
     platformBreakdown,
     firstMessage,
-    busiestDay,
+    busiestDay: busiestDays[0] || null,
+    busiestDays,
     migrationTimeline,
     maxMonthTotal,
     migrationNarrative,

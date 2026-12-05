@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getHeatmapData, getPeakSlot } from '../lib/stats';
+import { formatMessageCount, revealHeatmapRange } from '../lib/heatmapInspection';
 
 const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -25,9 +26,18 @@ const HOUR_LABELS_12H = [
   '6 PM', '7 PM', '8 PM', '9 PM', '10 PM', '11 PM',
 ];
 
+const timeControlClass = 'min-h-11 min-w-0 w-full rounded-lg border border-cloud/55 bg-night px-2 text-base text-cloud sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink';
+
+function slotLabel(day, time, isHourly) {
+  if (isHourly) return `${DAYS_FULL[day]} at ${HOUR_LABELS_12H[time]}`;
+  const start = HOUR_LABELS_12H[time * 6];
+  const end = HOUR_LABELS_12H[((time + 1) * 6) % 24];
+  return `${DAYS_FULL[day]}, ${PERIOD_LABELS[time].name} (${start} to ${end})`;
+}
+
 function getIntensityClass(count, max) {
   if (count === 0) {
-    return 'bg-empty-cell border-glass-divider text-transparent hover:border-pink/40';
+    return 'bg-empty-cell border-cloud/35 hover:border-pink';
   }
   const ratio = count / max;
   if (ratio < 0.25) {
@@ -42,8 +52,8 @@ function getIntensityClass(count, max) {
   return 'bg-[#C93F82] border-pink hover:border-white dark:shadow-[0_0_14px_rgba(201,63,130,0.55)] shadow-md';
 }
 
-function ActivityHeatmap({ messages }) {
-  const grid = useMemo(() => getHeatmapData(messages), [messages]);
+function ActivityHeatmap({ messages, computedGrid }) {
+  const grid = useMemo(() => computedGrid ?? getHeatmapData(messages), [computedGrid, messages]);
   const peak = useMemo(() => getPeakSlot(grid), [grid]);
 
   // Hourly peak slot
@@ -100,7 +110,34 @@ function ActivityHeatmap({ messages }) {
     return 'hourly';
   });
 
+  const [inspection, setInspection] = useState(null);
   const [hovered, setHovered] = useState(null);
+  const scrollerRef = useRef(null);
+  const inspectedCellRef = useRef(null);
+  const isHourly = viewMode === 'hourly';
+  const selected = inspection ?? (isHourly ? peakSlot : { day: peakPeriodSlot.day, hour: peakPeriodSlot.period * 6 });
+  const selectedDay = selected.day;
+  const selectedTime = isHourly ? selected.hour : Math.floor(selected.hour / 6);
+  const activeGrid = isHourly ? grid : periodGrid;
+  const peakDay = isHourly ? peakSlot.day : peakPeriodSlot.day;
+  const peakTime = isHourly ? peakSlot.hour : peakPeriodSlot.period;
+  const maxCount = isHourly ? maxHourCount : maxPeriodCount;
+  const gridColumns = isHourly
+    ? 'grid-cols-[36px_repeat(24,minmax(0,1fr))] gap-1'
+    : 'grid-cols-[28px_repeat(4,minmax(0,1fr))] gap-1 sm:grid-cols-[40px_repeat(4,minmax(0,1fr))] sm:gap-3';
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const cell = inspectedCellRef.current;
+    if (!isHourly || !scroller || !cell) return;
+    const { left, right } = cell.getBoundingClientRect();
+    revealHeatmapRange(scroller, left, right);
+  }, [isHourly, selectedDay, selectedTime]);
+
+  function inspectHour(day, hour) {
+    setInspection({ day, hour });
+    setHovered(null);
+  }
 
   return (
     <section id="activity" className="relative overflow-hidden flex flex-col justify-center px-6 sm:px-14 md:px-20 py-24 sm:py-32">
@@ -115,31 +152,33 @@ function ActivityHeatmap({ messages }) {
           </h2>
 
           {/* Liquid Glass View Toggle */}
-          <div className="inline-flex p-1 rounded-full glass glass-strong text-xs shrink-0 self-start sm:self-auto shadow-md">
+          <div role="group" aria-label="Activity chart view" className="inline-flex p-1 rounded-full glass glass-strong text-xs shrink-0 self-start sm:self-auto shadow-md">
             <button
               type="button"
+              aria-pressed={!isHourly}
               onClick={() => {
                 setViewMode('period');
                 setHovered(null);
               }}
-              className={`px-3.5 py-1.5 rounded-full font-sans transition-all cursor-pointer ${
+              className={`min-h-11 px-3.5 rounded-full font-sans transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink ${
                 viewMode === 'period'
                   ? 'bg-pink text-on-pink font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_4px_12px_-2px_color-mix(in_oklab,var(--color-pink)_65%,transparent)]'
-                  : 'text-cloud/65 hover:text-cloud'
+                  : 'text-cloud'
               }`}
             >
               4 Periods
             </button>
             <button
               type="button"
+              aria-pressed={isHourly}
               onClick={() => {
                 setViewMode('hourly');
                 setHovered(null);
               }}
-              className={`px-3.5 py-1.5 rounded-full font-sans transition-all cursor-pointer ${
+              className={`min-h-11 px-3.5 rounded-full font-sans transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink ${
                 viewMode === 'hourly'
                   ? 'bg-pink text-on-pink font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.55),0_4px_12px_-2px_color-mix(in_oklab,var(--color-pink)_65%,transparent)]'
-                  : 'text-cloud/65 hover:text-cloud'
+                  : 'text-cloud'
               }`}
             >
               24 Hours
@@ -147,61 +186,58 @@ function ActivityHeatmap({ messages }) {
           </div>
         </div>
 
-        {/* Decluttered Glass Card Container */}
-        <div className={`glass rounded-3xl p-6 sm:p-8 select-none ${hovered ? 'chart-dim' : ''}`}>
-          {viewMode === 'period' ? (
-            /* ------------------ 4 PERIODS VIEW (Mobile-friendly, Zero Horizontal Scroll) ------------------ */
-            <div key="period" className="w-full animate-fade-in">
-              {/* Period Column Headers */}
-              <div className="grid grid-cols-[40px_repeat(4,1fr)] gap-2 sm:gap-3 mb-2.5 text-center">
+        <div className="glass rounded-3xl p-4 sm:p-8 select-none">
+          <div
+            key={viewMode}
+            ref={scrollerRef}
+            role="img"
+            aria-label={isHourly ? 'Activity heatmap by weekday and hour' : 'Activity heatmap by weekday and period'}
+            tabIndex={-1}
+            className={`animate-fade-in ${isHourly ? 'overflow-x-auto no-scrollbar px-1 pb-1' : ''} ${hovered ? 'chart-dim' : ''}`}
+          >
+            <div className={isHourly ? 'min-w-[540px]' : ''}>
+              <div className={`grid ${gridColumns} mb-2 text-center text-cloud`}>
                 <div />
-                {PERIOD_LABELS.map((p) => (
-                  <div key={p.id} className="flex flex-col items-center">
-                    <span className="text-xs font-sans font-medium text-cloud/80">{p.name}</span>
-                    <span className="text-[10px] font-mono text-cloud/40">{p.sub}</span>
+                {isHourly ? HOUR_TICKS_CLEAN.map((tick, hour) => (
+                  <div key={hour} className="flex h-4 items-center justify-center text-[10px] font-mono">
+                    {tick || <span className="size-1 rounded-full bg-cloud/65" />}
+                  </div>
+                )) : PERIOD_LABELS.map((period) => (
+                  <div key={period.id} className="flex flex-col items-center">
+                    <span className="text-[11px] font-sans font-medium sm:text-xs">{period.name}</span>
+                    <span className="text-[10px] font-mono text-cloud/85">{period.sub}</span>
                   </div>
                 ))}
               </div>
 
-              {/* Day Rows */}
-              <div className="space-y-2">
-                {periodGrid.map((row, d) => (
-                  <div key={d} className="grid grid-cols-[40px_repeat(4,1fr)] gap-2 sm:gap-3 items-center">
-                    <span className="text-xs font-sans text-cloud/60 font-medium">{DAYS_SHORT[d]}</span>
+              <div className={isHourly ? 'space-y-1.5' : 'space-y-2'}>
+                {activeGrid.map((row, day) => (
+                  <div key={day} className={`grid ${gridColumns} items-center`}>
+                    <span className="text-xs font-sans font-medium text-cloud">{DAYS_SHORT[day]}</span>
 
-                    {row.map((count, p) => {
-                      const isPeak = d === peakPeriodSlot.day && p === peakPeriodSlot.period && count > 0;
-                      const isHovered = hovered?.type === 'period' && hovered?.day === d && hovered?.period === p;
+                    {row.map((count, time) => {
+                      const isPeak = day === peakDay && time === peakTime && count > 0;
+                      const isHovered = hovered?.day === day && hovered.time === time;
+                      const isSelected = day === selectedDay && time === selectedTime;
 
                       return (
                         <div
-                          key={p}
+                          key={time}
+                          ref={isSelected ? inspectedCellRef : undefined}
                           data-cell="true"
                           data-active={isHovered ? 'true' : undefined}
-                          onMouseEnter={() =>
-                            setHovered({
-                              type: 'period',
-                              day: d,
-                              period: p,
-                              title: `${DAYS_FULL[d]} ${PERIOD_LABELS[p].name} (${PERIOD_LABELS[p].sub})`,
-                              count,
-                            })
-                          }
-                          onMouseLeave={() => setHovered(null)}
-                          onClick={() =>
-                            setHovered({
-                              type: 'period',
-                              day: d,
-                              period: p,
-                              title: `${DAYS_FULL[d]} ${PERIOD_LABELS[p].name} (${PERIOD_LABELS[p].sub})`,
-                              count,
-                            })
-                          }
-                          className={`relative h-11 sm:h-12 rounded-xl border transition-all duration-150 cursor-pointer flex items-center justify-center ${getIntensityClass(
-                            count,
-                            maxPeriodCount
-                          )} ${isPeak ? 'ring-2 ring-pink dark:shadow-[0_0_12px_rgba(255,133,187,0.5)] shadow-sm' : ''} ${
-                            isHovered ? 'scale-105 shadow-xl brightness-125 z-10' : ''
+                          data-selected={isSelected ? 'true' : undefined}
+                          onPointerEnter={(event) => {
+                            if (event.pointerType === 'mouse') setHovered({ day, time, count });
+                          }}
+                          onPointerLeave={() => setHovered(null)}
+                          onClick={() => inspectHour(day, isHourly ? time : time * 6)}
+                          className={`relative cursor-pointer border transition-all duration-150 ${
+                            isHourly ? 'h-6 rounded sm:h-7' : 'h-11 rounded-xl sm:h-12'
+                          } ${getIntensityClass(count, maxCount)} ${
+                            isPeak ? 'ring-2 ring-pink dark:shadow-[0_0_12px_rgba(255,133,187,0.5)] shadow-sm' : ''
+                          } ${isSelected ? 'outline-2 outline-offset-1 outline-cloud z-10' : ''} ${
+                            isHovered ? `shadow-xl brightness-125 z-20 ${isHourly ? 'scale-125' : 'scale-105'}` : ''
                           }`}
                         />
                       );
@@ -210,94 +246,63 @@ function ActivityHeatmap({ messages }) {
                 ))}
               </div>
             </div>
-          ) : (
-            /* ------------------ 24 HOURS VIEW (Clean Minimal Punchcard) ------------------ */
-            <div key="hourly" className="overflow-x-auto no-scrollbar pb-1 animate-fade-in">
-              <div className="min-w-[540px]">
-                {/* 24 Hour Tick Markers */}
-                <div className="grid grid-cols-[36px_repeat(24,1fr)] gap-1 mb-2 text-[10px] font-mono text-cloud/40 text-center">
-                  <div />
-                  {HOUR_TICKS_CLEAN.map((tick, h) => (
-                    <div key={h} className="flex justify-center items-center h-4">
-                      {tick ? tick : <span className="w-1 h-1 rounded-full bg-[var(--glass-divider)]" />}
-                    </div>
-                  ))}
-                </div>
+          </div>
 
-                {/* Day Rows */}
-                <div className="space-y-1.5">
-                  {grid.map((row, d) => (
-                    <div key={d} className="grid grid-cols-[36px_repeat(24,1fr)] gap-1 items-center">
-                      <span className="text-xs font-sans text-cloud/60 font-medium">{DAYS_SHORT[d]}</span>
-
-                      {row.map((count, h) => {
-                        const isPeak = d === peakSlot.day && h === peakSlot.hour && count > 0;
-                        const isHovered = hovered?.type === 'hourly' && hovered?.day === d && hovered?.hour === h;
-
-                        return (
-                          <div
-                            key={h}
-                            data-cell="true"
-                            data-active={isHovered ? 'true' : undefined}
-                            onMouseEnter={() =>
-                              setHovered({
-                                type: 'hourly',
-                                day: d,
-                                hour: h,
-                                title: `${DAYS_FULL[d]} at ${HOUR_LABELS_12H[h]}`,
-                                count,
-                              })
-                            }
-                            onMouseLeave={() => setHovered(null)}
-                            onClick={() =>
-                              setHovered({
-                                type: 'hourly',
-                                day: d,
-                                hour: h,
-                                title: `${DAYS_FULL[d]} at ${HOUR_LABELS_12H[h]}`,
-                                count,
-                              })
-                            }
-                            className={`relative h-6 sm:h-7 rounded border transition-all duration-150 cursor-pointer flex items-center justify-center ${getIntensityClass(
-                              count,
-                              maxHourCount
-                            )} ${isPeak ? 'ring-2 ring-pink dark:shadow-[0_0_12px_rgba(255,133,187,0.5)] shadow-sm' : ''} ${
-                              isHovered ? 'scale-125 shadow-xl brightness-125 z-10' : ''
-                            }`}
-                          />
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
+          <div className="mt-5 space-y-3 border-t border-glass-divider pt-3 font-sans text-cloud">
+            <div className="grid max-w-xs grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="activity-day" className="block mb-1 text-xs font-semibold">Activity day</label>
+                <select
+                  id="activity-day"
+                  value={selectedDay}
+                  className={timeControlClass}
+                  onChange={(event) => inspectHour(Number(event.currentTarget.value), selected.hour)}
+                >
+                  {DAYS_FULL.map((day, index) => <option key={day} value={index}>{day}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="activity-time" className="block mb-1 text-xs font-semibold">
+                  {isHourly ? 'Activity hour' : 'Activity period'}
+                </label>
+                <select
+                  id="activity-time"
+                  value={selectedTime}
+                  className={timeControlClass}
+                  onChange={(event) => {
+                    const time = Number(event.currentTarget.value);
+                    inspectHour(selectedDay, isHourly ? time : time * 6);
+                  }}
+                >
+                  {isHourly
+                    ? HOUR_LABELS_12H.map((hour, index) => <option key={hour} value={index}>{hour}</option>)
+                    : PERIOD_LABELS.map((period, index) => <option key={period.id} value={index}>{period.name}</option>)}
+                </select>
               </div>
             </div>
-          )}
 
-          {/* Footer (Inspection Text & Scale) */}
-          <div className="mt-5 pt-4 border-t border-glass-divider flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs font-sans text-cloud/60">
-            <div className="flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-pink shrink-0" />
-              {hovered ? (
-                <span className="text-cloud">
-                  <strong className="text-pink font-semibold">{hovered.title}</strong>: {hovered.count.toLocaleString()} messages
-                </span>
-              ) : (
-                <span>
-                  Peak: <strong className="text-cloud">{peak.dayName} at {peak.hourLabel}</strong> ({peak.count.toLocaleString()} msgs)
-                </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p role="status" className={hovered ? 'sr-only' : 'min-h-5 text-sm'}>
+                <strong className="font-semibold">{slotLabel(selectedDay, selectedTime, isHourly)}</strong>
+                {' · '}{formatMessageCount(activeGrid[selectedDay][selectedTime])}
+              </p>
+              {hovered && (
+                <p aria-hidden="true" className="min-h-5 text-sm">
+                  <strong className="font-semibold">{slotLabel(hovered.day, hovered.time, isHourly)}</strong>
+                  {' · '}{formatMessageCount(hovered.count)}
+                </p>
               )}
-            </div>
 
-            <div className="flex items-center gap-2 text-cloud/40 shrink-0">
-              <span>Quiet</span>
-              <div className="flex gap-1 items-center">
-                <div className="w-2.5 h-2.5 rounded-[2px] bg-empty-cell border border-glass-divider" />
-                <div className="w-2.5 h-2.5 rounded-[2px] bg-pink/25" />
-                <div className="w-2.5 h-2.5 rounded-[2px] bg-pink/55" />
-                <div className="w-2.5 h-2.5 rounded-[2px] bg-[#C93F82]" />
+              <div aria-hidden="true" className="flex shrink-0 items-center gap-2 text-xs">
+                <span>Quiet</span>
+                <div className="flex items-center gap-1">
+                  <div className="size-2.5 rounded-[2px] border border-cloud/35 bg-empty-cell" />
+                  <div className="size-2.5 rounded-[2px] bg-pink/25" />
+                  <div className="size-2.5 rounded-[2px] bg-pink/55" />
+                  <div className="size-2.5 rounded-[2px] bg-[#C93F82]" />
+                </div>
+                <span>Peak</span>
               </div>
-              <span>Peak</span>
             </div>
           </div>
         </div>

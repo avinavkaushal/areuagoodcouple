@@ -1,10 +1,13 @@
-import { useMemo, useRef, useEffect, useState } from 'react';
+import { useId, useMemo, useRef, useEffect, useState } from 'react';
 import gsap from 'gsap';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { getCrossPlatformStats } from '../lib/stats';
 import GlassButton from './GlassButton';
 
 gsap.registerPlugin(ScrollTrigger);
+
+const BUSIEST_DAY_PAGE_SIZE = 10;
 
 const PLATFORM_META = {
   whatsapp: {
@@ -42,16 +45,20 @@ const PLATFORM_META = {
   },
 };
 
-function CrossPlatformStats({ messages, loadedPlatforms = {}, onAddPlatform }) {
+function CrossPlatformStats({ messages, loadedPlatforms, computedStats, onAddPlatform }) {
   const sectionRef = useRef(null);
+  const busiestDayListId = useId();
   const [selectedMonth, setSelectedMonth] = useState(null);
+  const [dayPreview, setDayPreview] = useState(null);
 
   const stats = useMemo(
-    () => getCrossPlatformStats(messages, loadedPlatforms),
-    [messages, loadedPlatforms]
+    () => computedStats ?? getCrossPlatformStats(messages, loadedPlatforms),
+    [computedStats, messages, loadedPlatforms]
   );
 
+  const prefersReducedMotion = usePrefersReducedMotion();
   useEffect(() => {
+    if (prefersReducedMotion) return;
     const ctx = gsap.context(() => {
       gsap.from('.unified-card', {
         y: 20,
@@ -69,11 +76,18 @@ function CrossPlatformStats({ messages, loadedPlatforms = {}, onAddPlatform }) {
     }, sectionRef);
 
     return () => ctx.revert();
-  }, []);
+  }, [prefersReducedMotion]);
 
   if (!stats || stats.totalMessages === 0) {
     return null;
   }
+
+  const { busiestDays } = stats;
+  if (dayPreview && dayPreview.days !== busiestDays) {
+    setDayPreview(null);
+  }
+  const busiestDayLimit = dayPreview?.days === busiestDays ? dayPreview.limit : BUSIEST_DAY_PAGE_SIZE;
+  const hasMoreBusiestDays = busiestDayLimit < busiestDays.length;
 
   const activeMonthData = selectedMonth
     ? stats.migrationTimeline.find((m) => m.monthKey === selectedMonth)
@@ -235,56 +249,77 @@ function CrossPlatformStats({ messages, loadedPlatforms = {}, onAddPlatform }) {
               <div>
                 <div className="flex items-center justify-between gap-2 mb-4">
                   <span className="font-sans text-xs uppercase tracking-wider text-pink font-semibold">
-                    Busiest Day Combined
+                    {stats.busiestDays.length === 1 ? 'Busiest Day Combined' : 'Tied Busiest Days Combined'}
                   </span>
-                  <span className="font-sans text-[11px] text-cloud/60">{stats.busiestDay.weekday}</span>
+                  {stats.busiestDays.length === 1 && (
+                    <span className="font-sans text-[11px] text-cloud/60">{stats.busiestDay.weekday}</span>
+                  )}
                 </div>
 
                 <div className="flex items-baseline gap-2 mb-1">
                   <span className="font-serif text-3xl sm:text-4xl text-cloud font-semibold">
                     {stats.busiestDay.total.toLocaleString()}
                   </span>
-                  <span className="font-sans text-xs text-cloud/70">messages in a single day</span>
+                  <span className="font-sans text-xs text-cloud/70">messages per day</span>
                 </div>
 
-                <p className="font-serif text-pink text-base sm:text-lg font-medium mb-4">
-                  {stats.busiestDay.formattedDate}
-                </p>
+                <ul id={busiestDayListId} className="space-y-4 max-h-72 overflow-y-auto">
+                  {busiestDays.slice(0, busiestDayLimit).map((day) => (
+                    <li key={day.dateKey}>
+                      <p className="font-serif text-pink text-base sm:text-lg font-medium mb-3">
+                        {day.formattedDate}
+                      </p>
 
-                {/* Day Platform Breakdown Bar */}
-                <div className="space-y-2">
-                  <div className="w-full h-3 rounded-full overflow-hidden bg-track flex border border-glass-divider">
-                    {Object.entries(stats.busiestDay.breakdown).map(([pKey, count]) => {
-                      if (count <= 0) return null;
-                      const meta = PLATFORM_META[pKey] || PLATFORM_META.whatsapp;
-                      const share = stats.busiestDay.shares[pKey] || 0;
-                      return (
-                        <div
-                          key={pKey}
-                          style={{ width: `${Math.max(share, 3)}%` }}
-                          className={`h-full transition-all duration-300 ${meta.barClass}`}
-                          title={`${meta.name}: ${count} (${share}%)`}
-                        />
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-sans text-cloud/60 pt-1">
-                    {Object.entries(stats.busiestDay.breakdown).map(([pKey, count]) => {
-                      if (count <= 0) return null;
-                      const meta = PLATFORM_META[pKey] || PLATFORM_META.whatsapp;
-                      return (
-                        <div key={pKey} className="flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: meta.color }} />
-                          <span>
-                            <strong className="text-cloud font-medium">{count.toLocaleString()}</strong> on{' '}
-                            {meta.name} ({stats.busiestDay.shares[pKey]}%)
-                          </span>
+                      <div className="space-y-2">
+                        <div className="w-full h-3 rounded-full overflow-hidden bg-track flex border border-glass-divider">
+                          {Object.entries(day.breakdown).map(([pKey, count]) => {
+                            if (count <= 0) return null;
+                            const meta = PLATFORM_META[pKey] || PLATFORM_META.whatsapp;
+                            const share = day.shares[pKey] || 0;
+                            return (
+                              <div
+                                key={pKey}
+                                style={{ width: `${Math.max(share, 3)}%` }}
+                                className={`h-full transition-all duration-300 ${meta.barClass}`}
+                                title={`${meta.name}: ${count} (${share}%)`}
+                              />
+                            );
+                          })}
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
+
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-sans text-cloud/60 pt-1">
+                          {Object.entries(day.breakdown).map(([pKey, count]) => {
+                            if (count <= 0) return null;
+                            const meta = PLATFORM_META[pKey] || PLATFORM_META.whatsapp;
+                            return (
+                              <div key={pKey} className="flex items-center gap-1.5">
+                                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: meta.color }} />
+                                <span>
+                                  <strong className="text-cloud font-medium">{count.toLocaleString()}</strong> on{' '}
+                                  {meta.name} ({day.shares[pKey]}%)
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {busiestDays.length > BUSIEST_DAY_PAGE_SIZE && (
+                  <button
+                    type="button"
+                    aria-controls={busiestDayListId}
+                    className="mt-3 min-h-11 cursor-pointer text-left font-sans text-xs font-medium text-pink underline hover:text-blush"
+                    onClick={() => setDayPreview(
+                      hasMoreBusiestDays ? { days: busiestDays, limit: busiestDayLimit + BUSIEST_DAY_PAGE_SIZE } : null
+                    )}
+                  >
+                    {hasMoreBusiestDays
+                      ? `Show more tied days (${busiestDayLimit.toLocaleString()} of ${busiestDays.length.toLocaleString()})`
+                      : 'Show fewer tied days'}
+                  </button>
+                )}
               </div>
 
               <p className="font-sans text-[11px] text-cloud/40 mt-4">

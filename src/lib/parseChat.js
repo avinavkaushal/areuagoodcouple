@@ -1,3 +1,5 @@
+import { compareChatMessages, createWallClockResolver, getDeviceTimeZone, makeCalendarTime, projectInstant } from './analysisTime.js';
+
 /**
  * Common normalized schema:
  * @typedef {Object} ChatMessage
@@ -9,61 +11,103 @@
  * @property {'text' | 'media' | 'sticker' | 'system'} type
  * @property {string} [_rawSender] - Original unmapped sender name
  * @property {Object} [meta]
+ * @property {number} [meta.calendarTime] - Wall-clock fields encoded in UTC for calendar stats
+ * @property {'ambiguous' | 'nonexistent'} [meta.timingUnresolved]
+ * @property {number} [meta.timingLatest] - Later possible instant of a repeated time
  * @property {boolean} [meta.isReply]
  * @property {boolean} [meta.isForwarded]
  * @property {Array<{ emoji: string, sender?: string }>} [meta.reactions]
  */
 
-const WA_LINE_RE = /^\[?(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([apAP]\.?\s*[mM]\.?))?(?:\]|\s+-)\s+([^:]+?):\s+(.*)$/;
-const WA_HEADER_ONLY_RE = /^\[?\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[apAP]\.?\s*[mM]\.?)?(?:\]|\s+-)\s+/;
+const WA_HEADER_RE = /^\[?(\d{1,4})([/.-])(\d{1,2})\2(\d{1,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([ap]\.?\s*m\.?))?(?:\]\s*|\s+-\s+)(.*)$/i;
+const WA_SENDER_RE = /^(.+?):(?:\s+(.*)|$)/;
 const WA_MEDIA_RE = /^(?:<(?:media|image|video|audio|gif|document)\s+omitted>|(?:image|video|audio|gif|document|contact card|video note) omitted|<attached:[^>]*>|.*\(file attached\))$/i;
+const WA_PREFIX_MARKS = /^[\uFEFF\u200E\u200F\u202A-\u202E]+/;
 
-// Some locales export ISO dates ("2023-05-12, 10:00 - Name: hi"). Rewrite to d/m/yyyy so one regex handles all.
-function normalizeIsoPrefix(line) {
-  return line.replace(
-    /^(\[?)(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?=,?\s)/,
-    (_, br, y, mo, d) => `${br}${d}/${mo}/${y}`
-  );
-}
-
-// "You created group "Foo: bar"" matches the "Name: text" regex with a bogus sender. Real names never look like this.
 function isLikelySystemSender(name) {
-  return /["“”]|\b(?:created group|changed the (?:subject|group)|changed this group|changed their phone number|security code|was added|were added|added you|joined using)\b/i.test(name);
+  return /\b(?:created group|changed the (?:subject|group)|changed this group|changed their phone number|security code|was added|were added|added you|joined using)\b/i.test(name);
 }
 
-function detectDateOrder(lines) {
-  let dmy = 0;
-  let mdy = 0;
-  for (const raw of lines) {
-    const l = raw.replace(/[\uFEFF\u200E\u200F\u202A-\u202E]/g, '');
-    const m = l.match(/^\[?(\d{1,2})[/.-](\d{1,2})[/.-]\d{2,4}/);
-    if (!m) continue;
-    if (+m[1] > 12) dmy++;
-    else if (+m[2] > 12) mdy++;
+function isWaSystemText(text) {
+  return /^(?:messages and calls are end-to-end encrypted\b|(?:you )?(?:turned on|turned off|set) disappearing messages\b|(?:missed )?(?:voice|video) call\b)/i.test(text);
+}
+
+function readWhatsAppHeader(line) {
+  const cleaned = line.replace(WA_PREFIX_MARKS, '');
+  const code = cleaned.charCodeAt(0);
+  if (code !== 91 && (code < 48 || code > 57)) return null;
+  return cleaned.match(WA_HEADER_RE);
+}
+
+function checkedCalendarTime(year, month, day, hour, minute, second) {
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return NaN;
+  const time = makeCalendarTime(year, month, day, hour, minute, second);
+  return new Date(time).getUTCDate() === day ? time : NaN;
+}
+
+function whatsappDate(header, order) {
+  const [, first, , middle, last, hours, mins, secs, meridiem] = header;
+  const iso = first.length === 4;
+  const yearText = iso ? first : last;
+  if ((!iso && first.length > 2) || (iso && last.length > 2) || ![2, 4].includes(yearText.length)) {
+    return { reason: 'Invalid year or date format.' };
   }
-  return mdy > dmy ? 'mdy' : 'dmy';
-}
-
-function isWaSystemText(t) {
-  return /end-to-end encrypted|(?:turned on|turned off|set) disappearing messages|^(?:missed )?(?:voice|video) call\b|^https?:\/\/\S+$/i.test(t);
-}
-
-function parseDateTime(a, b, y, h, min, sec, ampm, order = 'dmy') {
-  let year = +y;
-  if (year < 100) year += 2000;
-  const day = order === 'mdy' ? +b : +a;
-  const month = (order === 'mdy' ? +a : +b) - 1;
-  let hour = +h;
-  const minutes = +min;
-  const seconds = sec ? +sec : 0;
-
-  if (ampm) {
-    const isPM = ampm.toLowerCase().includes('p');
-    if (isPM && hour < 12) hour += 12;
-    if (!isPM && hour === 12) hour = 0;
+  const year = Number(yearText) + (yearText.length === 2 ? 2000 : 0);
+  const month = Number(iso || order === 'dmy' ? middle : first);
+  const day = Number(iso ? last : order === 'dmy' ? first : middle);
+  let hour = Number(hours);
+  const minute = Number(mins);
+  const second = Number(secs ?? 0);
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return { reason: 'Invalid 12-hour clock time.' };
+    hour = hour % 12 + (meridiem.toLowerCase().startsWith('p') ? 12 : 0);
   }
+  if (hour > 23 || minute > 59 || second > 59) return { reason: 'Invalid clock time.' };
+  const time = checkedCalendarTime(year, month, day, hour, minute, second);
+  return Number.isFinite(time) ? { time } : { reason: 'Invalid calendar date under this order.' };
+}
 
-  return new Date(year, month, day, hour, minutes, seconds);
+function readWhatsAppRows(text) {
+  const rows = [];
+  const exclusions = { dmy: [], mdy: [] };
+  const previews = {};
+  let lastRow = null;
+  let dmy = false;
+  let mdy = false;
+  let hasNonIso = false;
+  const lines = typeof text === 'string' ? text.split(/\r?\n/) : [];
+  for (const [index, line] of lines.entries()) {
+    const header = readWhatsAppHeader(line);
+    if (!header) {
+      if (lastRow) lastRow.text += '\n' + line;
+      continue;
+    }
+    lastRow = null;
+    const senderMatch = header[9].match(WA_SENDER_RE);
+    if (!senderMatch) continue;
+    const sender = senderMatch[1].trim();
+    if (!sender || isLikelySystemSender(sender)) continue;
+
+    const [, first, , middle] = header;
+    const dayFirst = whatsappDate(header, 'dmy');
+    const monthFirst = first.length === 4 ? dayFirst : whatsappDate(header, 'mdy');
+    if (first.length !== 4) {
+      hasNonIso = true;
+      if (Number(first) > 12 && dayFirst.reason === undefined) dmy = true;
+      if (Number(middle) > 12 && monthFirst.reason === undefined) mdy = true;
+    }
+
+    const lineNumber = index + 1;
+    const dates = { dmy: dayFirst.time, mdy: monthFirst.time };
+    for (const [order, result] of [['dmy', dayFirst], ['mdy', monthFirst]]) {
+      if (result.reason) exclusions[order].push({ line: lineNumber, reason: result.reason });
+      else if (previews[order] === undefined) previews[order] = result.time;
+    }
+    lastRow = { line: lineNumber, sender, text: senderMatch[2] ?? '', dates };
+    rows.push(lastRow);
+  }
+  const detectedOrder = !hasNonIso ? 'iso' : dmy && mdy ? 'conflict' : dmy ? 'dmy' : mdy ? 'mdy' : 'ambiguous';
+  return { rows, exclusions, previews, detectedOrder };
 }
 
 /**
@@ -145,55 +189,98 @@ export function flattenTelegramText(text, textEntities) {
   return '';
 }
 
-/**
- * Parse Telegram JSON export (result.json from Telegram Desktop)
- * @param {object|string} json - Parsed JSON object or raw JSON string
- * @param {Record<string, 'Her' | 'Him' | string>} [nicknameMap={}]
- * @returns {{ platform: 'telegram', messages: ChatMessage[], senders: string[], rawSenders: string[] }}
- */
-export function parseTelegramJson(json, nicknameMap = {}) {
-  let data = typeof json === 'string' ? JSON.parse(json) : json;
-  if (!data) {
-    throw new Error('Invalid Telegram export: missing data.');
-  }
+function telegramSenderId(id) {
+  return typeof id === 'string' || typeof id === 'number' ? String(id).trim() : '';
+}
 
-  // Handle Telegram full-account export (data.chats.list)
-  if (data.chats && Array.isArray(data.chats.list)) {
-    const personalChats = data.chats.list.filter(
-      (c) => c && c.type === 'personal_chat' && Array.isArray(c.messages)
+function getTelegramConversations(json) {
+  const data = typeof json === 'string' ? JSON.parse(json) : json;
+  if (!data) throw new Error('Invalid Telegram export: missing data.');
+
+  if (Array.isArray(data.chats?.list)) {
+    const choices = data.chats.list.flatMap((chat, index) =>
+      chat?.type === 'personal_chat' && Array.isArray(chat.messages) ? [{ id: index, chat }] : []
     );
-    if (personalChats.length > 0) {
-      personalChats.sort((a, b) => b.messages.length - a.messages.length);
-      data = personalChats[0];
-    } else {
-      const anyChats = data.chats.list.filter((c) => c && Array.isArray(c.messages));
-      if (anyChats.length > 0) {
-        anyChats.sort((a, b) => b.messages.length - a.messages.length);
-        data = anyChats[0];
-      }
+    if (!choices.length) throw new Error('No personal Telegram chats found. Select a two-person conversation export.');
+    return choices.sort((a, b) => b.chat.messages.length - a.chat.messages.length);
+  }
+  if (!Array.isArray(data.messages)) throw new Error('Invalid Telegram export: missing top-level messages array.');
+  if (data.type && data.type !== 'personal_chat') {
+    throw new Error('This Telegram export is not a personal chat. Select a two-person conversation.');
+  }
+  return [{ id: 0, chat: data }];
+}
+
+const TG_ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|([+-])(\d{2}):?(\d{2}))?)?$/i;
+
+function telegramTimestamp(message, resolveClock) {
+  const epoch = message.date_unixtimestamp;
+  if ((typeof epoch === 'number' || (typeof epoch === 'string' && epoch.trim()))) {
+    const date = new Date(Number(epoch) * 1000);
+    if (Number.isFinite(date.getTime())) return date;
+  }
+  const fields = typeof message.date === 'string' && message.date.match(TG_ISO_DATE);
+  if (!fields) return null;
+  const [, year, month, day, hour = 0, minute = 0, second = 0, fraction = '', zone, sign, offsetHour = 0, offsetMinute = 0] = fields;
+  const wallTime = checkedCalendarTime(+year, +month, +day, +hour, +minute, +second) + Number(fraction.slice(0, 3).padEnd(3, '0'));
+  if (!Number.isFinite(wallTime) || +offsetHour > 23 || +offsetMinute > 59) return null;
+  if (!zone) {
+    // Older exports may contain only a local ISO timestamp. Interpret it in
+    // the source timezone captured at import, independent of the analysis override.
+    const resolved = resolveClock(wallTime);
+    return resolved.timingUnresolved ? null : resolved.timestamp;
+  }
+  return new Date(wallTime - (sign === '-' ? -1 : 1) * (+offsetHour * 60 + +offsetMinute) * 60_000);
+}
+
+function getTelegramParticipantNames(chats) {
+  const exportedNames = new Set();
+  const namesById = new Map();
+  for (const chat of chats) {
+    if (!Array.isArray(chat.messages)) continue;
+    for (const message of chat.messages) {
+      if (message?.type === 'service' || message?.action || typeof message?.from !== 'string') continue;
+      const name = message.from.trim();
+      if (!name) continue;
+      exportedNames.add(name);
+      const id = telegramSenderId(message.from_id);
+      if (id && !namesById.has(id)) namesById.set(id, name);
     }
   }
 
-  if (!data || !Array.isArray(data.messages)) {
+  const labelsWithIds = new Set();
+  for (const [id, name] of namesById) {
+    let label = name;
+    for (let suffix = 2; labelsWithIds.has(label) || (label !== name && exportedNames.has(label)); suffix++) {
+      label = `${name} (${suffix})`;
+    }
+    namesById.set(id, label);
+    labelsWithIds.add(label);
+  }
+  return namesById;
+}
+
+/**
+ * Parse Telegram JSON export (result.json from Telegram Desktop).
+ */
+export function parseTelegramJson(json, nicknameMap = {}, { sourceTimeZone = getDeviceTimeZone(), timeZone = sourceTimeZone } = {}) {
+  const [{ chat }] = getTelegramConversations(json);
+  return parseTelegramConversation(chat, nicknameMap, getTelegramParticipantNames([chat]), timeZone, createWallClockResolver(sourceTimeZone));
+}
+
+function parseTelegramConversation(data, nicknameMap, namesById, timeZone, resolveClock) {
+  if (!Array.isArray(data.messages)) {
     throw new Error('Invalid Telegram export: missing top-level messages array.');
   }
 
   const rawSenderSet = new Set();
   const rawMessages = data.messages;
-
-  // First pass: identify non-service senders
-  for (const m of rawMessages) {
-    if (m.type !== 'service' && m.from) {
-      rawSenderSet.add(m.from.trim());
-    }
-  }
-
-  const rawSenders = Array.from(rawSenderSet);
-
   const messages = [];
+  const excludedRows = [];
 
   for (let i = 0; i < rawMessages.length; i++) {
     const m = rawMessages[i];
+    if (!m || typeof m !== 'object') continue;
     const isService = m.type === 'service' || Boolean(m.action);
 
     // Determine text
@@ -210,31 +297,27 @@ export function parseTelegramJson(json, nicknameMap = {}) {
       m.media_type === 'sticker' ||
       m.type === 'sticker' ||
       Boolean(m.sticker_emoji) ||
-      (typeof m.file === 'string' && (m.file.endsWith('.webp') || m.file.endsWith('.tgs')))
+      (!m.photo && !m.media_type && typeof m.file === 'string' && m.file.endsWith('.tgs'))
     ) {
       type = 'sticker';
     } else if (m.media_type || m.photo || m.file || m.mime_type) {
       type = 'media';
-    } else if (/^https?:\/\/\S+$/i.test(plainText.trim())) {
-      type = 'system';
     }
 
     // Determine sender & raw sender
-    const rawSender = isService ? (m.actor || 'system') : (m.from ? m.from.trim() : 'unknown');
+    const participantName = namesById.get(telegramSenderId(m.from_id)) || (typeof m.from === 'string' ? m.from.trim() : '');
+    if (!isService && !participantName) {
+      excludedRows.push({ line: i + 1, reason: 'Missing sender.' });
+      continue;
+    }
+    const timestamp = telegramTimestamp(m, resolveClock);
+    if (!timestamp) {
+      excludedRows.push({ line: i + 1, reason: 'Missing or invalid timestamp.' });
+      continue;
+    }
+    const rawSender = isService ? (m.actor || 'system') : participantName;
+    if (!isService) rawSenderSet.add(participantName);
     const mappedSender = nicknameMap[rawSender] || rawSender;
-
-    // Determine timestamp
-    let timestamp;
-    if (m.date_unixtimestamp) {
-      timestamp = new Date(Number(m.date_unixtimestamp) * 1000);
-    } else if (m.date) {
-      timestamp = new Date(m.date);
-    } else {
-      timestamp = new Date(NaN);
-    }
-    if (isNaN(timestamp.getTime())) {
-      timestamp = new Date(NaN); // filled from neighbours after the loop
-    }
 
     // Determine meta
     const isReply = Boolean(m.reply_to_message_id && m.reply_to_message_id !== 0);
@@ -247,7 +330,7 @@ export function parseTelegramJson(json, nicknameMap = {}) {
         const emoji = r.emoji;
         if (Array.isArray(r.recent) && r.recent.length > 0) {
           for (const recent of r.recent) {
-            const actorRaw = recent.from ? String(recent.from).trim() : '';
+            const actorRaw = namesById.get(telegramSenderId(recent.from_id)) || (recent.from ? String(recent.from).trim() : '');
             list.push({
               emoji,
               ...(actorRaw ? { sender: nicknameMap[actorRaw] || actorRaw, _rawActor: actorRaw } : {}),
@@ -265,14 +348,12 @@ export function parseTelegramJson(json, nicknameMap = {}) {
       }
     }
 
-    let meta = undefined;
-    if (isReply || isForwarded || reactions) {
-      meta = {
-        ...(isReply ? { isReply: true } : {}),
-        ...(isForwarded ? { isForwarded: true } : {}),
-        ...(reactions ? { reactions } : {}),
-      };
-    }
+    const meta = {
+      calendarTime: projectInstant(timestamp, timeZone),
+      ...(isReply ? { isReply: true } : {}),
+      ...(isForwarded ? { isForwarded: true } : {}),
+      ...(reactions ? { reactions } : {}),
+    };
 
     const message = createChatMessage({
       id: m.id != null ? String(m.id) : `tg-${i}`,
@@ -288,27 +369,24 @@ export function parseTelegramJson(json, nicknameMap = {}) {
     messages.push(message);
   }
 
-  // Messages with a missing/invalid date inherit the previous valid time (was: "now", which wrecked every date stat)
-  if (messages.length > 0) {
-    const firstValid = messages.find((m) => !isNaN(m.timestamp.getTime()));
-    if (!firstValid) {
-      throw new Error('Invalid Telegram export: no message has a valid date.');
-    }
-    let lastGood = firstValid.timestamp;
-    for (const msg of messages) {
-      if (isNaN(msg.timestamp.getTime())) msg.timestamp = new Date(lastGood.getTime());
-      else lastGood = msg.timestamp;
-    }
+  if (!messages.length && excludedRows.length) {
+    throw new Error('Invalid Telegram export: no message has a valid date and sender.');
   }
 
-  // Determine mapped senders list (preserving 2 participants)
+  // Keep the identities appearing in this file, even for a shared batch scope.
+  const rawSenders = Array.from(rawSenderSet);
   const mappedSenders = rawSenders.map((name) => nicknameMap[name] || name);
+  const participantIds = Object.fromEntries(
+    Array.from(namesById, ([id, name]) => [name, id]).filter(([name]) => rawSenderSet.has(name))
+  );
 
   return {
     platform: 'telegram',
     messages,
     senders: mappedSenders,
     rawSenders,
+    ...(Object.keys(participantIds).length ? { participantIds } : {}),
+    excludedRows,
   };
 }
 
@@ -331,86 +409,52 @@ export function isDeletedMessageText(text) {
  * @param {Record<string, 'Her' | 'Him' | string>} [nicknameMap={}]
  * @returns {{ platform: 'whatsapp', messages: ChatMessage[], senders: string[], rawSenders: string[] }}
  */
-export function parseWhatsApp(text, nicknameMap = {}) {
-  if (!text || typeof text !== 'string') {
-    return { platform: 'whatsapp', messages: [], senders: [], rawSenders: [] };
+export function parseWhatsApp(text, nicknameMap = {}, options = {}) {
+  const input = readWhatsAppRows(text);
+  if (input.detectedOrder === 'conflict' && !options.dateOrder) {
+    throw new Error('Conflicting date orders in the WhatsApp export. Choose day-first or month-first.');
   }
+  const order = options.dateOrder ?? (input.detectedOrder === 'mdy' ? 'mdy' : 'dmy');
+  if (order !== 'dmy' && order !== 'mdy') throw new Error('Choose day-first or month-first.');
+  return parseWhatsAppRows(input, nicknameMap, order, createWallClockResolver(options.timeZone || getDeviceTimeZone()));
+}
 
-  const lines = text.split(/\r?\n/);
+function parseWhatsAppRows(input, nicknameMap, order, resolveClock) {
   const messages = [];
   const rawSenderSet = new Set();
-  let lastWasDeleted = false;
-  const order = detectDateOrder(lines);
+  const timingExclusions = [];
+  for (const row of input.rows) {
+    const calendarTime = row.dates[order];
+    if (!Number.isFinite(calendarTime)) continue;
 
-  for (const rawLine of lines) {
-    // Strip invisible unicode directional formatting characters and BOM
-    const line = normalizeIsoPrefix(rawLine.replace(/[\uFEFF\u200E\u200F\u202A-\u202E]/g, ''));
-    const code = line.charCodeAt(0);
-    // Fast-path: header must start with '[' (ASCII 91) or digit '0'-'9' (ASCII 48-57)
-    const match = (code === 91 || (code >= 48 && code <= 57)) ? line.match(WA_LINE_RE) : null;
+    const rawSender = row.sender;
+    rawSenderSet.add(rawSender);
+    const text = row.text.replace(/\s*<This message was edited>\s*$/i, '');
+    const trimmed = text.replace(WA_PREFIX_MARKS, '').trim();
+    if (isDeletedMessageText(trimmed)) continue;
 
-    if (match) {
-      const [, day, month, year, hour, min, sec, ampm, senderRaw, msg] = match;
-      const rawSender = senderRaw.trim();
-      if (isLikelySystemSender(rawSender)) {
-        // system event with a colon inside its text: not a person, do not glue onto previous message
-        lastWasDeleted = true;
-        continue;
-      }
-      const date = parseDateTime(day, month, year, hour, min, sec, ampm, order);
+    let type = 'text';
+    if (/^<?sticker omitted>?$/i.test(trimmed)) type = 'sticker';
+    else if (WA_MEDIA_RE.test(trimmed)) type = 'media';
+    else if (isWaSystemText(trimmed)) type = 'system';
 
-      if (rawSender) {
-        rawSenderSet.add(rawSender);
-        const mappedSender = nicknameMap[rawSender] || rawSender;
-
-        const cleanMsg = (msg || '').replace(/\s*<This message was edited>\s*$/i, '');
-        const trimmedMsg = cleanMsg.trim();
-
-        // Filter out deleted messages (e.g. "This message was deleted", "You deleted this message")
-        if (isDeletedMessageText(trimmedMsg)) {
-          lastWasDeleted = true;
-          continue;
-        }
-        lastWasDeleted = false;
-
-        let type = 'text';
-        if (trimmedMsg.includes('sticker omitted')) {
-          type = 'sticker';
-        } else if (WA_MEDIA_RE.test(trimmedMsg)) {
-          type = 'media';
-        } else if (isWaSystemText(trimmedMsg)) {
-          type = 'system';
-        }
-
-        const chatMsg = createChatMessage({
-          id: `wa-${messages.length}`,
-          sender: mappedSender,
-          timestamp: date,
-          text: cleanMsg,
-          type,
-          _rawSender: rawSender,
-          platform: 'whatsapp',
-        });
-
-        messages.push(chatMsg);
-      }
-    } else if (WA_HEADER_ONLY_RE.test(line)) {
-      // dated line with no "Name:" = system event. Do not glue onto previous message.
-      lastWasDeleted = true;
-    } else if (!lastWasDeleted && messages.length > 0) {
-      messages[messages.length - 1].text += '\n' + rawLine;
-    }
+    const { timestamp, ...timing } = resolveClock(calendarTime);
+    const { timingUnresolved } = timing;
+    if (timingUnresolved && type !== 'system') timingExclusions.push({ line: row.line, reason: timingUnresolved });
+    messages.push(createChatMessage({
+      id: `wa-${messages.length}`,
+      sender: nicknameMap[rawSender] || rawSender,
+      timestamp,
+      text,
+      type,
+      _rawSender: rawSender,
+      platform: 'whatsapp',
+      meta: { calendarTime, ...timing },
+    }));
   }
 
   const rawSenders = Array.from(rawSenderSet);
-  const mappedSenders = rawSenders.map((s) => nicknameMap[s] || s);
-
-  return {
-    platform: 'whatsapp',
-    messages,
-    senders: mappedSenders,
-    rawSenders,
-  };
+  return { platform: 'whatsapp', messages, senders: rawSenders.map((name) => nicknameMap[name] || name), rawSenders, timingExclusions };
 }
 
 /**
@@ -420,9 +464,10 @@ export function parseWhatsApp(text, nicknameMap = {}) {
  * @returns {ChatMessage[]}
  */
 export function applyNicknameMapping(messages, mapping = {}) {
+  const mapped = (name) => Object.hasOwn(mapping, name) ? mapping[name] : undefined;
   return (messages || []).map((m) => {
     const raw = m._rawSender || m.sender;
-    const newSender = mapping[raw] || mapping[m.sender] || m.sender;
+    const newSender = mapped(raw) || mapped(m.sender) || m.sender;
 
     let updatedMeta = m.meta;
     if (m.meta?.reactions) {
@@ -430,11 +475,11 @@ export function applyNicknameMapping(messages, mapping = {}) {
         ...m.meta,
         reactions: m.meta.reactions.map((r) => {
           const rawActor = r._rawActor || r.actor || r.sender;
-          const mapped = mapping[rawActor] || mapping[r.actor] || mapping[r.sender] || r.actor || r.sender;
+          const role = mapped(rawActor) || mapped(r.actor) || mapped(r.sender) || r.actor || r.sender;
           return {
             ...r,
-            sender: mapped,
-            actor: mapped,
+            sender: role,
+            actor: role,
           };
         }),
       };
@@ -495,7 +540,7 @@ function isDeletedOrUnsent(m, decodedContent) {
   const hasVideos = Array.isArray(m.videos) && m.videos.length > 0;
   const hasAudio = Array.isArray(m.audio_files) && m.audio_files.length > 0;
   const hasShare = Boolean(m.share && (m.share.link || m.share.share_text));
-  const hasMedia = hasPhotos || hasVideos || hasAudio || hasShare;
+  const hasMedia = hasPhotos || hasVideos || hasAudio || hasShare || Boolean(m.story_share);
 
   const text = (decodedContent || '').trim();
   // Empty content with no media/share
@@ -513,9 +558,10 @@ function isDeletedOrUnsent(m, decodedContent) {
  * "you change the theme to <theme>", "started an audio call", "audio call ended", "you missed an audio call",
  * "This message was deleted", "You deleted this message", etc.)
  * @param {string} text
+ * @param {{ excludeBareLinks?: boolean }} [options]
  * @returns {boolean}
  */
-export function isUnwantedMessageText(text) {
+export function isUnwantedMessageText(text, { excludeBareLinks = true } = {}) {
   if (typeof text !== 'string') return true;
   const t = text.trim();
   if (!t) return true;
@@ -588,23 +634,39 @@ export function isUnwantedMessageText(text) {
     return true;
   }
 
-  // 9. Plain URL alone
-  if (/^https?:\/\/\S+$/i.test(clean)) {
-    return true;
-  }
-
-  return false;
+  return excludeBareLinks && /^https?:\/\/\S+$/i.test(clean);
 }
 
-function deriveInstagramMessageType(m, decodedContent) {
-  const shareLink = (m.share?.link || '').toLowerCase();
-  const text = (decodedContent || '').trim();
+function isInstagramReelUrl(link) {
+  try {
+    const url = new URL(link);
+    return (url.protocol === 'https:' || url.protocol === 'http:') &&
+      !url.username && !url.password && !url.port &&
+      /^(?:www\.|m\.)?instagram\.com$/.test(url.hostname) &&
+      /^\/reels?\/[A-Za-z0-9_-]+\/?$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
 
-  // 1. Reel share: share link contains /reel/ or /reels/
-  if (shareLink && (shareLink.includes('/reel/') || shareLink.includes('/reels/'))) {
-    return 'reel_share';
+function getInstagramReelLink(share, decodedContent) {
+  if (share) {
+    const link = typeof share.link === 'string' ? share.link.trim() : '';
+    return link && isInstagramReelUrl(link) ? link : '';
   }
 
+  for (const [match] of decodedContent.matchAll(/(?<![\p{L}\p{N}_])https?:\/\/[^\s<>"'“”‘’]+/giu)) {
+    const link = match.replace(/[),.!?;:\]}]+$/, '');
+    if (isInstagramReelUrl(link)) return link;
+  }
+  return '';
+}
+
+function deriveInstagramMessageType(m, decodedContent, reelLink) {
+  if (reelLink) return 'reel_share';
+
+  const shareLink = typeof m.share?.link === 'string' ? m.share.link.toLowerCase() : '';
+  const text = decodedContent.trim();
   const isStoryLink = shareLink && shareLink.includes('/stories/');
   const isStoryText = /^(replied to (their|your) story|reacted to (their|your) story)/i.test(text);
   if (isStoryLink || isStoryText || m.story_share) {
@@ -634,12 +696,50 @@ function deriveInstagramMessageType(m, decodedContent) {
   }
 
   // 7. System / call / theme / reaction log events
-  if (m.type === 'Call' || m.call_duration != null || isUnwantedMessageText(text)) {
+  if (m.type === 'Call' || m.call_duration != null || isUnwantedMessageText(text, { excludeBareLinks: false })) {
     return 'system';
   }
 
   return 'text';
 }
+
+function instagramAttachmentKeys(items) {
+  return Array.isArray(items) && items.length > 0 ? items.map((item) => item?.uri ?? item) : null;
+}
+
+function mergeInstagramReactions(message, incoming, nicknameMap) {
+  if (!Array.isArray(incoming)) return;
+
+  for (const reaction of incoming) {
+    const emoji = fixMojibake(reaction?.reaction);
+    if (!emoji) continue;
+
+    const actorRaw = fixMojibake(reaction.actor);
+    const actor = actorRaw ? nicknameMap[actorRaw] || actorRaw : undefined;
+    let timestamp;
+    if (reaction.timestamp_ms) {
+      timestamp = new Date(Number(reaction.timestamp_ms));
+    } else if (reaction.timestamp) {
+      const rawTimestamp = Number(reaction.timestamp);
+      timestamp = new Date(rawTimestamp > 1e11 ? rawTimestamp : rawTimestamp * 1000);
+    }
+    const time = timestamp?.getTime();
+    const key = JSON.stringify([emoji, actorRaw || '', time]);
+    const reactions = message.reactions ??= new Map();
+    if (reactions.has(key)) continue;
+
+    reactions.set(key, {
+      emoji,
+      reaction: emoji,
+      sender: actor,
+      actor,
+      _rawActor: actorRaw,
+      ...(Number.isFinite(time) ? { timestamp } : {}),
+    });
+  }
+}
+
+const MAX_DATE_TIMESTAMP = 8_640_000_000_000_000;
 
 /**
  * Parse Instagram DM JSON export (single or multiple message_N.json files)
@@ -667,7 +767,7 @@ export function parseInstagramJson(jsonOrArray, nicknameMap = {}) {
     }
 
     if (Array.isArray(data.messages)) {
-      allRawMessages.push(...data.messages);
+      for (const message of data.messages) allRawMessages.push(message);
     }
   }
 
@@ -675,9 +775,7 @@ export function parseInstagramJson(jsonOrArray, nicknameMap = {}) {
     throw new Error('Invalid Instagram export: no messages found.');
   }
 
-  // Deduplicate messages across paginated files by sender + timestamp_ms + content + share.link
-  const seenKeys = new Set();
-  const dedupedMessages = [];
+  const messagesByKey = new Map();
 
   for (const m of allRawMessages) {
     if (!m) continue;
@@ -686,7 +784,7 @@ export function parseInstagramJson(jsonOrArray, nicknameMap = {}) {
       rawSenderSet.add(rawSender);
     }
 
-    const decodedContent = fixMojibake(m.content);
+    const decodedContent = typeof m.content === 'string' ? fixMojibake(m.content) : '';
 
     // Filter out unsent / deleted messages
     if (isDeletedOrUnsent(m, decodedContent)) {
@@ -694,65 +792,37 @@ export function parseInstagramJson(jsonOrArray, nicknameMap = {}) {
     }
 
     const ts = Number(m.timestamp_ms);
+    if (Math.abs(ts) > MAX_DATE_TIMESTAMP) {
+      throw new Error('Invalid Instagram export: a message has an out-of-range timestamp.');
+    }
     // no usable timestamp: cannot place it on the timeline (used to land in 1970)
     if (!Number.isFinite(ts) || ts <= 0) continue;
-    const shareLink = m.share?.link || '';
-    const dedupeKey = `${rawSender}|${ts}|${decodedContent || ''}|${shareLink}`;
-    if (seenKeys.has(dedupeKey)) {
-      continue;
+    // Attachment URIs distinguish rows sent together. Reactions can change across exports.
+    const dedupeKey = JSON.stringify([
+      rawSender, ts, decodedContent, m.share?.link || '', fixMojibake(m.share?.share_text) || '',
+      instagramAttachmentKeys(m.photos), instagramAttachmentKeys(m.videos), instagramAttachmentKeys(m.audio_files),
+      m.story_share, m.type === 'Call', m.call_duration,
+    ]);
+    let message = messagesByKey.get(dedupeKey);
+    if (!message) {
+      message = { raw: m, rawSender, decodedContent, timestamp_ms: ts };
+      messagesByKey.set(dedupeKey, message);
     }
-    seenKeys.add(dedupeKey);
-
-    dedupedMessages.push({
-      raw: m,
-      rawSender,
-      decodedContent,
-      timestamp_ms: ts,
-    });
+    mergeInstagramReactions(message, m.reactions, nicknameMap);
   }
 
-  // Sort chronologically ascending by timestamp_ms
-  dedupedMessages.sort((a, b) => a.timestamp_ms - b.timestamp_ms);
+  const dedupedMessages = Array.from(messagesByKey.values()).sort((a, b) => a.timestamp_ms - b.timestamp_ms);
 
   const rawSenders = Array.from(rawSenderSet);
   const messages = [];
 
   for (let i = 0; i < dedupedMessages.length; i++) {
-    const { raw: m, rawSender, decodedContent, timestamp_ms } = dedupedMessages[i];
+    const { raw: m, rawSender, decodedContent, timestamp_ms, reactions } = dedupedMessages[i];
     const mappedSender = nicknameMap[rawSender] || rawSender;
     const timestamp = new Date(timestamp_ms);
-    const type = deriveInstagramMessageType(m, decodedContent);
-    const isShareType = type === 'reel_share' || (type === 'media' && m.share);
-
-    // Parse reactions attached to message
-    let reactions = undefined;
-    if (Array.isArray(m.reactions) && m.reactions.length > 0) {
-      reactions = m.reactions
-        .map((r) => {
-          const emoji = fixMojibake(r.reaction);
-          const actorRaw = fixMojibake(r.actor);
-          const actorMapped = actorRaw ? nicknameMap[actorRaw] || actorRaw : undefined;
-          let reactionDate = undefined;
-          if (r.timestamp_ms) {
-            reactionDate = new Date(Number(r.timestamp_ms));
-          } else if (r.timestamp) {
-            const rawTs = Number(r.timestamp);
-            reactionDate = new Date(rawTs > 1e11 ? rawTs : rawTs * 1000);
-          }
-          const hasValidDate = reactionDate && !isNaN(reactionDate.getTime());
-
-          return {
-            emoji,
-            reaction: emoji,
-            sender: actorMapped,
-            actor: actorMapped,
-            _rawActor: actorRaw,
-            ...(hasValidDate ? { timestamp: reactionDate } : {}),
-          };
-        })
-        .filter((r) => Boolean(r.emoji));
-      if (reactions.length === 0) reactions = undefined;
-    }
+    const reelLink = getInstagramReelLink(m.share, decodedContent);
+    const type = deriveInstagramMessageType(m, decodedContent, reelLink);
+    const hasNativeShareCaption = m.share && (type === 'reel_share' || type === 'media');
 
     // Filter broken photos/videos in meta
     const validPhotos = Array.isArray(m.photos)
@@ -763,8 +833,9 @@ export function parseInstagramJson(jsonOrArray, nicknameMap = {}) {
       : undefined;
 
     const meta = {
-      ...(reactions ? { reactions } : {}),
-      ...(m.share ? { share: m.share, reelLink: m.share.link } : {}),
+      ...(reactions ? { reactions: Array.from(reactions.values()) } : {}),
+      ...(m.share ? { share: m.share } : {}),
+      ...(reelLink ? { reelLink } : {}),
       ...(validPhotos && validPhotos.length > 0 ? { photos: validPhotos } : {}),
       ...(validVideos && validVideos.length > 0 ? { videos: validVideos } : {}),
       ...(type === 'story_reply' ? { isStoryReply: true } : {}),
@@ -774,7 +845,7 @@ export function parseInstagramJson(jsonOrArray, nicknameMap = {}) {
       id: `ig-${timestamp_ms}-${i}`,
       sender: mappedSender,
       timestamp,
-      text: isShareType ? '' : decodedContent || '',
+      text: hasNativeShareCaption ? '' : decodedContent,
       type,
       _rawSender: rawSender,
       meta: Object.keys(meta).length > 0 ? meta : undefined,
@@ -821,7 +892,7 @@ export function detectPlatform(text, fileName = '') {
         if (
           Array.isArray(obj.participants) ||
           (Array.isArray(obj.messages) &&
-            obj.messages.some((m) => m && ('sender_name' in m || 'timestamp_ms' in m)))
+            obj.messages.some((m) => m && typeof m === 'object' && ('sender_name' in m || 'timestamp_ms' in m)))
         ) {
           return { platform: 'instagram', data: parsed };
         }
@@ -833,18 +904,14 @@ export function detectPlatform(text, fileName = '') {
         }
       }
     } catch {
-      // not valid JSON, fall through to check WhatsApp
+      if (lowerName.endsWith('.json')) return { platform: null, malformedJson: true };
+      // A bracketed WhatsApp export can also start with '['.
     }
   }
 
-  // WhatsApp detection: check first 100 lines for WhatsApp export patterns
-  const lines = trimmed.split(/\r?\n/).slice(0, 100);
-  for (const rawLine of lines) {
-    const line = normalizeIsoPrefix(rawLine.replace(/[\u200E\u200F\u202A-\u202E]/g, ''));
-    const code = line.charCodeAt(0);
-    if ((code === 91 || (code >= 48 && code <= 57)) && WA_LINE_RE.test(line)) {
-      return { platform: 'whatsapp' };
-    }
+  // WhatsApp detection inspects dated headers, including exports with early system notices.
+  for (const line of trimmed.split(/\r?\n/)) {
+    if (readWhatsAppHeader(line)?.[9].match(WA_SENDER_RE)) return { platform: 'whatsapp' };
   }
 
   return { platform: null };
@@ -874,7 +941,7 @@ function mergeParsedChats(parsedList, platform) {
   for (const p of parsedList) {
     const local = new Map();
     for (const m of p.messages) {
-      const key = `${m._rawSender || m.sender}|${m.timestamp.getTime()}|${m.text}`;
+      const key = JSON.stringify([m._rawSender || m.sender, m.timestamp.getTime(), m.meta?.calendarTime, m.type, m.text]);
       const n = (local.get(key) || 0) + 1;
       local.set(key, n);
       if (n > (counts.get(key) || 0)) merged.push(m);
@@ -884,7 +951,7 @@ function mergeParsedChats(parsedList, platform) {
     }
   }
 
-  merged.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime() || 0);
+  merged.sort(compareChatMessages);
 
   const seenIds = new Set();
   merged.forEach((m, i) => {
@@ -897,150 +964,207 @@ function mergeParsedChats(parsedList, platform) {
 
   const rawSenders = [...new Set(parsedList.flatMap((p) => p.rawSenders))];
   const senders = [...new Set(parsedList.flatMap((p) => p.senders))];
-  return { platform, messages: merged, senders, rawSenders };
-}
-
-function parseWhatsAppItems(items, nicknameMap) {
-  const parsed = items.map((it) => parseWhatsApp(it.text, nicknameMap));
-  return parsed.length === 1 ? parsed[0] : mergeParsedChats(parsed, 'whatsapp');
-}
-
-function parseTelegramItems(items, nicknameMap) {
-  const parsed = items.map((it) => parseTelegramJson(it.detection?.data || it.text, nicknameMap));
-  return parsed.length === 1 ? parsed[0] : mergeParsedChats(parsed, 'telegram');
-}
-
-/**
- * Parses multiple chat files (e.g. paginated Instagram message_1.json, message_2.json)
- * @param {File[]|FileList} files
- * @param {Record<string, 'Her' | 'Him' | string>} [nicknameMap={}]
- * @returns {Promise<{ platform: 'whatsapp' | 'telegram' | 'instagram', messages: ChatMessage[], senders: string[], rawSenders: string[] }>}
- */
-export async function parseChatFiles(files, nicknameMap = {}) {
-  const fileArray = Array.from(files || []).filter(Boolean);
-  if (fileArray.length === 0) {
-    throw new Error('No files provided.');
-  }
-
-  if (fileArray.length === 1) {
-    return parseChatFile(fileArray[0], nicknameMap);
-  }
-
-  // Multiple files: read all and parse
-  const contents = await Promise.all(
-    fileArray.map(async (file) => {
-      const text = await readFileText(file);
-      const detection = detectPlatform(text, file.name);
-      return { file, text, detection };
-    })
-  );
-
-  const instagramPayloads = [];
-  const telegramItems = [];
-  const whatsappItems = [];
-
-  for (const item of contents) {
-    if (item.detection && item.detection.platform === 'instagram') {
-      instagramPayloads.push(item.detection.data || JSON.parse(item.text));
-    } else if (item.detection && item.detection.platform === 'telegram') {
-      telegramItems.push(item);
-    } else if (item.detection && item.detection.platform === 'whatsapp') {
-      whatsappItems.push(item);
+  const participantIds = new Map();
+  for (const chat of parsedList) {
+    for (const [name, id] of Object.entries(chat.participantIds || {})) {
+      if (participantIds.has(name) && participantIds.get(name) !== id) {
+        throw new Error(`Multiple Telegram exports use “${name}” for different participants. Select files for one conversation.`);
+      }
+      participantIds.set(name, id);
     }
   }
+  return {
+    platform, messages: merged, senders, rawSenders,
+    ...(participantIds.size ? { participantIds: Object.fromEntries(participantIds) } : {}),
+  };
+}
 
-  const detectedPlatformNames = [
-    instagramPayloads.length > 0 ? 'instagram' : null,
-    telegramItems.length > 0 ? 'telegram' : null,
-    whatsappItems.length > 0 ? 'whatsapp' : null,
-  ].filter(Boolean);
+async function readExportItem(file, id) {
+  const name = file.name || 'Selected file';
+  try {
+    const text = await readFileText(file);
+    if (typeof text !== 'string' || !text.trim()) throw new Error('The selected file is empty.');
 
-  // If only Instagram files are present
-  if (detectedPlatformNames.length === 1 && detectedPlatformNames[0] === 'instagram') {
-    return parseInstagramJson(instagramPayloads, nicknameMap);
-  }
-
-  // If only Telegram files
-  if (detectedPlatformNames.length === 1 && detectedPlatformNames[0] === 'telegram') {
-    return parseTelegramItems(telegramItems, nicknameMap);
-  }
-
-  // If only WhatsApp files
-  if (detectedPlatformNames.length === 1 && detectedPlatformNames[0] === 'whatsapp') {
-    return parseWhatsAppItems(whatsappItems, nicknameMap);
-  }
-
-  // If mixed platforms were dropped together
-  if (detectedPlatformNames.length > 1) {
-    const platforms = [];
-    if (whatsappItems.length > 0) {
-      platforms.push(parseWhatsAppItems(whatsappItems, nicknameMap));
+    const { platform, data, malformedJson } = detectPlatform(text, name);
+    if (malformedJson) throw new Error('Malformed JSON. Export the chat as JSON again.');
+    if (!platform) {
+      throw new Error('Unrecognized format. Use a WhatsApp .txt, Telegram .json, or Instagram .json export.');
     }
-    if (telegramItems.length > 0) {
-      platforms.push(parseTelegramItems(telegramItems, nicknameMap));
-    }
-    if (instagramPayloads.length > 0) {
-      platforms.push(parseInstagramJson(instagramPayloads, nicknameMap));
+
+    const pages = platform === 'instagram' ? (Array.isArray(data) ? data : [data]) : [];
+    for (const page of pages) {
+      if (!Array.isArray(page?.messages) || page.messages.length === 0) throw new Error('No messages found in this Instagram export.');
+      let hasUsableTimestamp = false;
+      for (const message of page.messages) {
+        const ts = Number(message?.timestamp_ms);
+        if (Math.abs(ts) > MAX_DATE_TIMESTAMP) throw new Error('A message has an out-of-range timestamp.');
+        if (ts > 0) hasUsableTimestamp = true;
+      }
+      if (!hasUsableTimestamp) throw new Error('No usable timestamps found in this Instagram export.');
     }
     return {
-      multiPlatform: true,
-      platforms,
+      id, name, platform, pages,
+      ...(platform === 'whatsapp' ? { whatsapp: readWhatsAppRows(text) } : {}),
+      ...(platform === 'telegram' ? { conversations: getTelegramConversations(data) } : {}),
     };
+  } catch (error) {
+    throw new Error(`${name}: ${error.message}`, { cause: error });
+  }
+}
+
+export async function readChatImport(files, { sourceTimeZone = getDeviceTimeZone() } = {}) {
+  const fileArray = Array.from(files || []).filter(Boolean);
+  if (!fileArray.length) throw new Error('No files provided.');
+
+  const outcomes = await Promise.allSettled(fileArray.map(readExportItem));
+  return {
+    sourceTimeZone,
+    failures: outcomes.filter(({ status }) => status === 'rejected').map(({ reason }) => reason.message),
+    items: outcomes.filter(({ status }) => status === 'fulfilled').map(({ value }) => value),
+  };
+}
+
+function telegramSelection(item, conversationId) {
+  return item.conversations.find(({ id }) => id === conversationId) || item.conversations[0];
+}
+
+function shareTelegramPair(selections) {
+  const signatures = selections.map(({ chat }) => {
+    const ids = new Set();
+    for (const message of chat.messages) {
+      if (message?.type === 'service' || message?.action) continue;
+      const id = telegramSenderId(message?.from_id);
+      if (id) ids.add(id);
+    }
+    return ids.size === 2 ? JSON.stringify([...ids].sort()) : null;
+  });
+  return signatures[0] !== null && signatures.every((signature) => signature === signatures[0]);
+}
+
+function telegramDateRange(messages) {
+  let from = Infinity;
+  let to = -Infinity;
+  for (const message of messages) {
+    if (message.type === 'system') continue;
+    from = Math.min(from, message.meta.calendarTime);
+    to = Math.max(to, message.meta.calendarTime);
+  }
+  return Number.isFinite(from) ? { from, to } : null;
+}
+
+export function resolveChatImport(draft, {
+  timeZone = draft.sourceTimeZone,
+  dateOrders = {},
+  conversations = {},
+  validateParticipants = true,
+} = {}, nicknameMap = {}) {
+  const chats = [];
+  const dateFiles = [];
+  const telegramFiles = [];
+  const failures = [...draft.failures];
+  const resolveWallClock = createWallClockResolver(timeZone);
+  const resolveTelegramClock = timeZone === draft.sourceTimeZone ? resolveWallClock : createWallClockResolver(draft.sourceTimeZone);
+
+  for (const platform of ['whatsapp', 'telegram', 'instagram']) {
+    const files = draft.items.filter((item) => item.platform === platform);
+    if (!files.length) continue;
+    const selected = platform === 'telegram' ? files.map((item) => telegramSelection(item, conversations[item.id])) : [];
+    const telegramIds = new Set(selected.map(({ chat }) => telegramSenderId(chat.id)).filter(Boolean));
+    const distinctTelegramChats = telegramIds.size > 1 && !shareTelegramPair(selected);
+    if (distinctTelegramChats) failures.push('The selected files contain different Telegram conversations. Select exports of the same conversation.');
+    const telegramNames = platform === 'telegram' && !distinctTelegramChats ? getTelegramParticipantNames(selected.map(({ chat }) => chat)) : null;
+    const parsed = [];
+
+    if (platform === 'instagram') {
+      try {
+        const chat = parseInstagramJson(files.flatMap(({ pages }) => pages), nicknameMap);
+        for (const message of chat.messages) {
+          message.meta = { ...message.meta, calendarTime: projectInstant(message.timestamp, timeZone) };
+        }
+        parsed.push(chat);
+      } catch (error) {
+        failures.push(`${files.map(({ name }) => name).join(', ')}: ${error.message}`);
+      }
+    } else {
+      for (const [index, item] of files.entries()) {
+        try {
+          if (platform === 'whatsapp') {
+            const { rows, detectedOrder, exclusions, previews } = item.whatsapp;
+            const explicit = dateOrders[item.id];
+            const order = explicit === 'dmy' || explicit === 'mdy' ? explicit
+              : detectedOrder === 'conflict' ? null : detectedOrder === 'mdy' ? 'mdy' : 'dmy';
+            const chat = order ? parseWhatsAppRows(item.whatsapp, nicknameMap, order, resolveWallClock) : null;
+            dateFiles.push({
+              id: item.id, name: item.name, detectedOrder, order, exclusions, previews, totalRows: rows.length,
+              timingExclusions: chat?.timingExclusions ?? [],
+            });
+            if (chat) parsed.push(chat);
+          } else {
+            const selection = selected[index];
+            const names = item.conversations.map(({ id, chat }) => ({
+              id, name: chat.name || item.name, count: chat.messages.length,
+            }));
+            const info = {
+              id: item.id, name: item.name, choices: names,
+              selected: names.find(({ id }) => id === selection.id), dateRange: null, excludedRows: [],
+            };
+            telegramFiles.push(info);
+            const namesById = telegramNames ?? getTelegramParticipantNames([selection.chat]);
+            const chat = parseTelegramConversation(selection.chat, nicknameMap, namesById, timeZone, resolveTelegramClock);
+            info.dateRange = telegramDateRange(chat.messages);
+            info.excludedRows = chat.excludedRows;
+            parsed.push(chat);
+          }
+        } catch (error) {
+          failures.push(`${item.name}: ${error.message}`);
+        }
+      }
+    }
+
+    if (!parsed.length || distinctTelegramChats) continue;
+    const chat = parsed.length === 1 ? parsed[0] : mergeParsedChats(parsed, platform);
+    const fileName = files.length === 1 ? files[0].name : `${files.length} ${platform} export files`;
+    if (!chat.messages.length) {
+      failures.push(`${fileName}: No usable messages found in this export.`);
+    }
+    if (validateParticipants && (platform !== 'whatsapp' || dateFiles.every((file) => file.order !== null))) {
+      const participants = platform === 'whatsapp'
+        ? [...new Set(chat.messages.filter((message) => message.type !== 'system').map((message) => message._rawSender))]
+        : chat.rawSenders;
+      if (participants.length !== 2) {
+        failures.push(`${fileName}: Expected two participants in the remaining messages. Found ${participants.length}.`);
+      }
+      chat.rawSenders = participants;
+    }
+    chats.push({ ...chat, fileName, timeZone });
   }
 
-  // If unrecognized, fallback to first file
-  return parseChatFile(fileArray[0], nicknameMap);
+  return {
+    timeZone, chats, dateFiles, telegramFiles, failures,
+    canConfirm: chats.length > 0 && failures.length === 0 && dateFiles.every((file) => file.order !== null),
+  };
 }
 
 /**
- *
- * @param {File|Blob|File[]|FileList} fileOrFiles
- * @param {Record<string, 'Her' | 'Him' | string>} [nicknameMap={}]
- * @returns {Promise<{ platform: 'whatsapp' | 'telegram' | 'instagram', messages: ChatMessage[], senders: string[], rawSenders: string[] }>}
+ * Parses multiple chat files using their detected formats.
  */
+export async function parseChatFiles(files, nicknameMap = {}) {
+  const result = resolveChatImport(await readChatImport(files), { validateParticipants: false }, nicknameMap);
+  const conflicts = result.dateFiles.filter((file) => file.order === null);
+  if (conflicts.length) {
+    throw new Error(conflicts.map(({ name }) => `${name}: Conflicting date orders. Confirm the order before importing.`).join('\n'));
+  }
+  if (result.failures.length) throw new Error(result.failures.join('\n'));
+  const platforms = result.chats;
+  return platforms.length === 1 ? platforms[0] : { multiPlatform: true, platforms };
+}
+
 export async function parseChatFile(fileOrFiles, nicknameMap = {}) {
-  if (!fileOrFiles) {
-    throw new Error('No file provided.');
-  }
-
+  if (!fileOrFiles) throw new Error('No file provided.');
   if (Array.isArray(fileOrFiles) || (typeof FileList !== 'undefined' && fileOrFiles instanceof FileList)) {
-    const list = Array.from(fileOrFiles);
-    if (list.length > 1) {
-      return parseChatFiles(list, nicknameMap);
-    }
-    fileOrFiles = list[0];
+    return parseChatFiles(fileOrFiles, nicknameMap);
   }
-
-  const file = fileOrFiles;
-  const text = await readFileText(file);
-
-  if (typeof text !== 'string' || !text.trim()) {
-    throw new Error('The selected file is empty.');
-  }
-
-  const detection = detectPlatform(text, file.name || '');
-
-  if (!detection || !detection.platform) {
-    throw new Error(
-      'Unrecognized format. Please provide a valid WhatsApp .txt export, Telegram .json export, or Instagram .json export.'
-    );
-  }
-
-  if (detection.platform === 'instagram') {
-    return parseInstagramJson(detection.data || text, nicknameMap);
-  }
-
-  if (detection.platform === 'telegram') {
-    return parseTelegramJson(detection.data || text, nicknameMap);
-  }
-
-  if (detection.platform === 'whatsapp') {
-    return parseWhatsApp(text, nicknameMap);
-  }
-
-  throw new Error(
-    'Unrecognized format. Please provide a valid WhatsApp .txt export, Telegram .json export, or Instagram .json export.'
-  );
+  return parseChatFiles([fileOrFiles], nicknameMap);
 }
 
 /**

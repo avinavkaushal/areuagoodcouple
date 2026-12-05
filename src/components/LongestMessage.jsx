@@ -2,17 +2,22 @@ import { useMemo, useState } from 'react';
 import { getLongestMessage } from '../lib/stats';
 import CountUp from './CountUp';
 
-function LongestMessage({ messages, senders }) {
-  const longest = useMemo(() => getLongestMessage(messages, senders), [messages, senders]);
+function LongestMessage({ messages, senders, computedLongest }) {
+  const longest = useMemo(
+    () => computedLongest === undefined ? getLongestMessage(messages, senders) : computedLongest,
+    [computedLongest, messages, senders]
+  );
   const [isExpanded, setIsExpanded] = useState(false);
 
-  const dateStr = longest.date
-    ? new Date(longest.date).toLocaleDateString('en-US', {
-        month: 'long',
-        day: 'numeric',
-        year: 'numeric',
-      })
-    : '';
+  if (longest.wordCount === 0) {
+    return (
+      <section id="longest-message" className="px-6 sm:px-14 md:px-20 py-12">
+        <p className="max-w-3xl mx-auto text-cloud/70 font-sans">No text messages</p>
+      </section>
+    );
+  }
+
+  const dateStr = longest.formattedDate;
 
   const isLong = (longest.text || '').length > 400;
   const displayedText = isLong && !isExpanded ? `${longest.text.slice(0, 380)}...` : longest.text;

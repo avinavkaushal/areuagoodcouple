@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { FAQ_ITEMS } from '../../constants/landingContent';
 
-function FaqAccordion({ onForgetNames, nameStorageStatus }) {
+function FaqAccordion({ onForgetNames, hasSavedNames, nameStorageStatus }) {
   const [openIndex, setOpenIndex] = useState(0);
 
   const toggleItem = (idx) => {
@@ -98,10 +98,11 @@ function FaqAccordion({ onForgetNames, nameStorageStatus }) {
                     )}
                   {isOpen && item.isStorage && (
                     <div className="mt-2">
-                      <button type="button" onClick={onForgetNames} className="min-h-11 text-pink underline cursor-pointer">
+                      <button type="button" onClick={onForgetNames} disabled={!hasSavedNames} className="min-h-11 text-pink underline enabled:cursor-pointer disabled:text-cloud/60 disabled:no-underline">
                         Forget saved names
                       </button>
                       {nameStorageStatus && <p role="status">{nameStorageStatus}</p>}
+                      {!hasSavedNames && !nameStorageStatus && <p>No names saved on this device.</p>}
                     </div>
                   )}
                   </div>

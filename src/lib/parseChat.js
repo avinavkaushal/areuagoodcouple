@@ -70,7 +70,7 @@ function whatsappDate(header, order) {
 function readWhatsAppRows(text) {
   const rows = [];
   const exclusions = { dmy: [], mdy: [] };
-  const previews = {};
+  let dateSample = null;
   let lastRow = null;
   let dmy = false;
   let mdy = false;
@@ -88,26 +88,30 @@ function readWhatsAppRows(text) {
     const sender = senderMatch[1].trim();
     if (!sender || isLikelySystemSender(sender)) continue;
 
-    const [, first, , middle] = header;
+    const [, first, separator, middle, last] = header;
     const dayFirst = whatsappDate(header, 'dmy');
     const monthFirst = first.length === 4 ? dayFirst : whatsappDate(header, 'mdy');
     if (first.length !== 4) {
       hasNonIso = true;
       if (Number(first) > 12 && dayFirst.reason === undefined) dmy = true;
       if (Number(middle) > 12 && monthFirst.reason === undefined) mdy = true;
+      const differsByOrder = dayFirst.time !== undefined && monthFirst.time !== undefined && dayFirst.time !== monthFirst.time;
+      const sampleAlreadyDiffers = dateSample?.dmy !== undefined && dateSample?.mdy !== undefined && dateSample.dmy !== dateSample.mdy;
+      if ((!dateSample && (dayFirst.time !== undefined || monthFirst.time !== undefined)) || (differsByOrder && !sampleAlreadyDiffers)) {
+        dateSample = { written: [first, middle, last].join(separator), dmy: dayFirst.time, mdy: monthFirst.time };
+      }
     }
 
     const lineNumber = index + 1;
     const dates = { dmy: dayFirst.time, mdy: monthFirst.time };
     for (const [order, result] of [['dmy', dayFirst], ['mdy', monthFirst]]) {
       if (result.reason) exclusions[order].push({ line: lineNumber, reason: result.reason });
-      else if (previews[order] === undefined) previews[order] = result.time;
     }
     lastRow = { line: lineNumber, sender, text: senderMatch[2] ?? '', dates };
     rows.push(lastRow);
   }
   const detectedOrder = !hasNonIso ? 'iso' : dmy && mdy ? 'conflict' : dmy ? 'dmy' : mdy ? 'mdy' : 'ambiguous';
-  return { rows, exclusions, previews, detectedOrder };
+  return { rows, exclusions, dateSample, detectedOrder };
 }
 
 /**
@@ -1089,13 +1093,13 @@ export function resolveChatImport(draft, {
       for (const [index, item] of files.entries()) {
         try {
           if (platform === 'whatsapp') {
-            const { rows, detectedOrder, exclusions, previews } = item.whatsapp;
+            const { rows, detectedOrder, exclusions, dateSample } = item.whatsapp;
             const explicit = dateOrders[item.id];
             const order = explicit === 'dmy' || explicit === 'mdy' ? explicit
               : detectedOrder === 'conflict' ? null : detectedOrder === 'mdy' ? 'mdy' : 'dmy';
             const chat = order ? parseWhatsAppRows(item.whatsapp, nicknameMap, order, resolveWallClock) : null;
             dateFiles.push({
-              id: item.id, name: item.name, detectedOrder, order, exclusions, previews, totalRows: rows.length,
+              id: item.id, name: item.name, detectedOrder, order, exclusions, dateSample, totalRows: rows.length,
               timingExclusions: chat?.timingExclusions ?? [],
             });
             if (chat) parsed.push(chat);

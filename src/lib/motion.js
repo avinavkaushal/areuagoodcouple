@@ -15,7 +15,7 @@ export function subscribeToReducedMotion(onChange, win = globalThis.window) {
   return () => preference.removeListener?.(onChange);
 }
 
-// A decorative video can start after its first intersection report and should
+// Decorative motion can start after its first intersection report and should
 // stop as soon as its page is hidden or removed.
 export function observeDecorativeMotion(element, onActiveChange) {
   const doc = element.ownerDocument;

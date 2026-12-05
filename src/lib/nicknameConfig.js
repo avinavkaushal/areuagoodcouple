@@ -14,6 +14,15 @@ export function getStoredNicknameConfig(storage) {
   }
 }
 
+export function hasStoredNicknameConfig(storage) {
+  try {
+    const target = storage ?? globalThis.localStorage;
+    return Object.keys(getStoredNicknameConfig(target)).length > 0 || Boolean(target?.getItem(LEGACY_STORAGE_KEY));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Write only after the user opts in, or updates an already remembered pair.
  */
@@ -180,50 +189,18 @@ export function resolveSenderMapping(rawSenders = [], storedConfig = {}) {
   };
 }
 
-/**
- * Build raw-name -> 'Her'/'Him' mappings for EVERY loaded platform after the
- * Settings modal saves. Settings only knows the primary platform's raw names,
- * so other platforms (different handles) follow the same swap decision.
- *
- * @param {Record<string, { rawSenders?: string[], messages?: any[] }>} loadedPlatforms
- * @param {{ her: string, him: string, prevHer?: string }} choice
- * @returns {{ perPlatform: Record<string, Record<string, string>>, combined: Record<string, string> }}
- */
-export function buildSettingsMappings(loadedPlatforms = {}, { her, him, prevHer, activePlatform } = {}) {
-  const swapped = Boolean(prevHer) && prevHer !== her;
-  const perPlatform = {};
-  const combined = {};
-
-  for (const [key, entry] of Object.entries(loadedPlatforms || {})) {
-    const raws = entry?.rawSenders || [];
-    let map;
-
-    if ((!activePlatform || key === activePlatform) && her && him && her !== him && raws.includes(her) && raws.includes(him)) {
-      map = { [her]: 'Her', [him]: 'Him' };
-    } else {
-      const labels = Object.assign(Object.create(null), entry?.mapping);
-      if (!entry?.mapping) {
-        for (const m of entry?.messages || []) {
-          const raw = m._rawSender || m.sender;
-          if (raws.includes(raw) && labels[raw] === undefined && (m.sender === 'Her' || m.sender === 'Him')) {
-            labels[raw] = m.sender;
-            if (Object.keys(labels).length === raws.length) break;
-          }
-        }
-      }
-      map = Object.fromEntries(raws.filter((raw) => labels[raw]).map((raw) => {
-        const current = labels[raw];
-        return [raw, swapped ? (current === 'Her' ? 'Him' : 'Her') : current];
-      }));
+/** Validate the submitted roles and build updates for the platforms that changed. */
+export function buildSettingsMappings(loadedPlatforms, choices) {
+  const mappings = {};
+  for (const [platform, { her, him }] of Object.entries(choices)) {
+    const chat = loadedPlatforms[platform];
+    if (!chat) continue;
+    if (her === him || !chat.rawSenders.includes(her) || !chat.rawSenders.includes(him)) {
+      throw new Error('Assign Her and Him to two different participants before confirming.');
     }
-
-    perPlatform[key] = map;
-    Object.assign(combined, map);
+    if (chat.mapping[her] !== 'Her' || chat.mapping[him] !== 'Him') {
+      mappings[platform] = { [her]: 'Her', [him]: 'Him' };
+    }
   }
-
-  if (her && him && her !== him) {
-    combined[her] = 'Her';
-    combined[him] = 'Him';
-  }
-  return { perPlatform, combined };
+  return mappings;
 }

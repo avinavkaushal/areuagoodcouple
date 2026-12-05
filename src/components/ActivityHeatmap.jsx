@@ -26,7 +26,7 @@ const HOUR_LABELS_12H = [
   '6 PM', '7 PM', '8 PM', '9 PM', '10 PM', '11 PM',
 ];
 
-const timeControlClass = 'min-h-11 min-w-0 w-full rounded-lg border border-cloud/55 bg-night px-2 text-base text-cloud sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink';
+const timeControlClass = 'glass-field glass-field--control min-h-11 min-w-0 w-full px-2 text-base sm:text-sm';
 
 function slotLabel(day, time, isHourly) {
   if (isHourly) return `${DAYS_FULL[day]} at ${HOUR_LABELS_12H[time]}`;

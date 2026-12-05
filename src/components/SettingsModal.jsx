@@ -42,24 +42,15 @@ function SettingsModal({
   loadedPlatforms = EMPTY,
   onAddPlatform,
   onRemovePlatform,
-  rawSenders,
-  currentMapping,
   onSaveMapping,
   onForgetNames,
+  hasSavedNames,
   nameStorageStatus,
   onResetChat,
 }) {
   const uid = useId();
   const titleId = `${uid}-title`;
-  const herId = `${uid}-her`;
-  const himId = `${uid}-him`;
-
-  const [herSender, setHerSender] = useState(
-    () => currentMapping?.her || rawSenders?.[0] || 'Her'
-  );
-  const [himSender, setHimSender] = useState(
-    () => currentMapping?.him || rawSenders?.[1] || 'Him'
-  );
+  const [choices, setChoices] = useState({});
   const [isClosing, setIsClosing] = useState(false);
   // null | { type: 'remove', key } | { type: 'reset' }
   const [confirm, setConfirm] = useState(null);
@@ -82,19 +73,12 @@ function SettingsModal({
     onCloseRef.current = onClose;
   });
 
-  // Reset the form only when the sheet opens or the underlying names really change.
-  // (currentMapping is a fresh object every App render, so it must not be a dependency.)
-  const herCurrent = currentMapping?.her;
-  const himCurrent = currentMapping?.him;
-  const syncKey = isOpen
-    ? `${herCurrent}\u0000${himCurrent}\u0000${(rawSenders || []).join('\u0001')}`
-    : null;
-  const [lastSyncKey, setLastSyncKey] = useState(syncKey);
-  if (syncKey !== lastSyncKey) {
-    setLastSyncKey(syncKey);
+  const source = isOpen ? loadedPlatforms : null;
+  const [lastSource, setLastSource] = useState(source);
+  if (lastSource !== source) {
+    setLastSource(source);
     if (isOpen) {
-      setHerSender(herCurrent || rawSenders?.[0] || 'Her');
-      setHimSender(himCurrent || rawSenders?.[1] || 'Him');
+      setChoices({});
       setConfirm(null);
     }
   }
@@ -252,43 +236,21 @@ function SettingsModal({
     }
   };
 
-  // ---- Sender mapping ----
-
-  const pickOther = (val) => rawSenders?.find((s) => s !== val);
-
-  const handleHerChange = (val) => {
-    setHerSender(val);
-    if (val === himSender) {
-      const other = pickOther(val);
-      if (other) setHimSender(other);
-    }
+  const handleSenderChange = (platformKey, role, name) => {
+    const { rawSenders, mapping } = loadedPlatforms[platformKey];
+    const other = rawSenders.find((sender) => sender !== name);
+    const next = role === 'her' ? { her: name, him: other } : { her: other, him: name };
+    setChoices((previous) => {
+      const updated = { ...previous };
+      if (mapping[next.her] === 'Her') delete updated[platformKey];
+      else updated[platformKey] = next;
+      return updated;
+    });
   };
-
-  const handleHimChange = (val) => {
-    setHimSender(val);
-    if (val === herSender) {
-      const other = pickOther(val);
-      if (other) setHerSender(other);
-    }
-  };
-
-  const sameSender = herSender === himSender;
-  const unchanged =
-    herSender === currentMapping?.her && himSender === currentMapping?.him;
 
   const handleSave = () => {
-    if (sameSender) return;
-    if (!unchanged) {
-      onSaveMapping({
-        her: herSender,
-        him: himSender,
-        prevHer: currentMapping?.her,
-        mapping: {
-          [herSender]: 'Her',
-          [himSender]: 'Him',
-        },
-      });
-    }
+    if (Object.keys(choices).length === 0) return;
+    onSaveMapping(choices);
     animateOut();
   };
 
@@ -296,7 +258,6 @@ function SettingsModal({
   if (typeof document === 'undefined') return null;
 
   const hasLoadedPlatforms = platformStats.length > 0;
-  const hasSenders = !!rawSenders && rawSenders.length >= 2;
 
   const confirmBtn =
     'text-[11px] px-2 py-0.5 rounded cursor-pointer font-medium';
@@ -350,7 +311,7 @@ function SettingsModal({
           Settings
         </h2>
         <p className="font-sans text-xs text-cloud/80 mb-6">
-          Connected platforms and nicknames
+          Connected platforms and participant roles
         </p>
 
         {/* Connected Platforms List */}
@@ -435,70 +396,42 @@ function SettingsModal({
           </div>
         </div>
 
-        {/* Dropdowns */}
-        {hasSenders ? (
-          <div className="space-y-4 mb-6">
-            <div>
-              <label htmlFor={herId} className="block text-xs font-sans text-cloud/70 mb-1.5">
-                Which sender corresponds to <strong className="text-pink font-semibold">Her</strong>?
-              </label>
-              <select
-                id={herId}
-                value={herSender}
-                onChange={(e) => handleHerChange(e.target.value)}
-                className="w-full glass-field px-3.5 py-2.5 text-sm cursor-pointer"
-              >
-                {rawSenders.map((name) => (
-                  <option key={name} value={name} className="bg-night text-cloud">
-                    {name}
-                  </option>
+        <div className="space-y-3 mb-6">
+          {Object.entries(loadedPlatforms).map(([key, { rawSenders, mapping }]) => {
+            const assignments = choices[key] ?? {
+              her: rawSenders.find((name) => mapping[name] === 'Her'),
+              him: rawSenders.find((name) => mapping[name] === 'Him'),
+            };
+            return (
+              <fieldset key={key} className="min-w-0 grid grid-cols-2 gap-3 rounded-xl border border-glass-divider px-3 pb-3">
+                <legend className="px-1 text-sm font-semibold">{(PLATFORMS[key] || FALLBACK_PLATFORM).label} participants</legend>
+                {['her', 'him'].map((role) => (
+                  <label key={role} className="min-w-0 text-xs font-medium text-cloud/85">
+                    {role === 'her' ? 'Her' : 'Him'}
+                    <select
+                      value={assignments[role]}
+                      onChange={(event) => handleSenderChange(key, role, event.target.value)}
+                      className="mt-1 block min-h-11 w-full min-w-0 truncate glass-field px-3 text-base sm:text-sm"
+                    >
+                      {rawSenders.map((name) => (
+                        <option key={name} value={name} className="bg-night text-cloud">{name}</option>
+                      ))}
+                    </select>
+                  </label>
                 ))}
-              </select>
-            </div>
+              </fieldset>
+            );
+          })}
+        </div>
 
-            <div>
-              <label htmlFor={himId} className="block text-xs font-sans text-cloud/70 mb-1.5">
-                Which sender corresponds to <strong className="text-pink font-semibold">Him</strong>?
-              </label>
-              <select
-                id={himId}
-                value={himSender}
-                onChange={(e) => handleHimChange(e.target.value)}
-                className="w-full glass-field px-3.5 py-2.5 text-sm cursor-pointer"
-              >
-                {rawSenders.map((name) => (
-                  <option key={name} value={name} className="bg-night text-cloud">
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {sameSender && (
-              <p role="alert" className="text-[11px] text-red-300/80 font-sans">
-                Pick two different senders.
-              </p>
-            )}
-          </div>
-        ) : (
-          <p className="text-xs text-cloud/50 mb-6 font-sans">
-            Sender names not detected in this chat.
-          </p>
-        )}
-
-        {/* Action Buttons */}
         <div className="flex flex-col items-center gap-3">
-          <div
-            aria-disabled={sameSender}
-            className={`w-full flex justify-center ${sameSender ? 'opacity-50 pointer-events-none' : ''}`}
-          >
-            <GlassButton text="Save & Update Story" onClick={handleSave} icon="sparkle" />
-          </div>
+          <GlassButton text="Save & Update Story" onClick={handleSave} icon="sparkle" disabled={Object.keys(choices).length === 0} />
 
-          <button type="button" onClick={onForgetNames} className="min-h-11 text-xs text-cloud/75 hover:text-cloud underline cursor-pointer">
+          <button type="button" onClick={onForgetNames} disabled={!hasSavedNames} className="min-h-11 text-xs text-cloud/75 underline enabled:cursor-pointer enabled:hover:text-cloud disabled:text-cloud/60 disabled:no-underline">
             Forget saved names
           </button>
           {nameStorageStatus && <p role="status" className="text-xs text-cloud/75">{nameStorageStatus}</p>}
+          {!hasSavedNames && !nameStorageStatus && <p className="text-xs text-cloud/75">No names saved on this device.</p>}
 
           {confirm?.type === 'reset' ? (
             <div

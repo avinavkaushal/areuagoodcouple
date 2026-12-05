@@ -5,7 +5,6 @@ import {
   parseTelegramJson,
   parseInstagramJson,
   parseChatFiles,
-  applyNicknameMapping,
 } from '../src/lib/parseChat.js';
 import { getKeywordStats } from '../src/lib/stats.js';
 import * as nicknameConfig from '../src/lib/nicknameConfig.js';
@@ -125,7 +124,7 @@ test('remembered roles are scoped to a platform and pair, and IDs survive rename
 });
 
 test('legacy automatic mappings are ignored and forget clears browser storage', () => {
-  const { forgetStoredNicknameConfig, getStoredNicknameConfig, saveStoredNicknameConfig } = nicknameConfig;
+  const { forgetStoredNicknameConfig, getStoredNicknameConfig, hasStoredNicknameConfig, saveStoredNicknameConfig } = nicknameConfig;
   const values = new Map([['couple_nickname_config', JSON.stringify({ mapping: { A: 'Her', B: 'Him' } })]]);
   const storage = {
     getItem: (key) => values.get(key) ?? null,
@@ -133,12 +132,16 @@ test('legacy automatic mappings are ignored and forget clears browser storage', 
     removeItem: (key) => values.delete(key),
   };
   assert.deepEqual(getStoredNicknameConfig(storage), {});
+  assert.equal(hasStoredNicknameConfig(storage), true, 'legacy names can still be cleared');
   const records = { '["whatsapp","name:A","name:B"]': 'name:A' };
   saveStoredNicknameConfig(records, storage);
   assert.deepEqual(getStoredNicknameConfig(storage), records);
   forgetStoredNicknameConfig(storage);
   assert.deepEqual(getStoredNicknameConfig(storage), {});
+  assert.equal(hasStoredNicknameConfig(storage), false);
   assert.equal(values.size, 0);
+  saveStoredNicknameConfig(records, storage);
+  assert.equal(hasStoredNicknameConfig(storage), true);
 });
 
 test('multiple WhatsApp files merge, sort, and drop cross-file overlap', async () => {
@@ -151,29 +154,16 @@ test('multiple WhatsApp files merge, sort, and drop cross-file overlap', async (
   assert.deepEqual([...out.rawSenders].sort(), ['A', 'B']);
 });
 
-test('settings swap flips every platform, not just the primary one', () => {
-  const wa = parseWhatsApp('12/05/2023, 10:00 - Aru: hi\n12/05/2023, 10:01 - Avu: yo').messages;
-  const ig = parseInstagramJson({
-    participants: [{ name: 'aru_x' }, { name: 'avu_y' }],
-    messages: [
-      { sender_name: 'aru_x', timestamp_ms: 1700000000000, content: 'hello' },
-      { sender_name: 'avu_y', timestamp_ms: 1700000060000, content: 'hey' },
-    ],
-  }).messages;
-  const init = { Aru: 'Her', Avu: 'Him', aru_x: 'Her', avu_y: 'Him' };
+test('settings updates each platform independently, even when display names coincide', () => {
   const loaded = {
-    whatsapp: { rawSenders: ['Aru', 'Avu'], messages: applyNicknameMapping(wa, init) },
-    instagram: { rawSenders: ['aru_x', 'avu_y'], messages: applyNicknameMapping(ig, init) },
+    whatsapp: { rawSenders: ['Aru', 'Avu'], mapping: { Aru: 'Her', Avu: 'Him' } },
+    instagram: { rawSenders: ['Aru', 'Avu'], mapping: { Aru: 'Her', Avu: 'Him' } },
   };
-
-  const { perPlatform, combined } = buildSettingsMappings(loaded, { her: 'Avu', him: 'Aru', prevHer: 'Aru' });
-  const waAfter = applyNicknameMapping(loaded.whatsapp.messages, perPlatform.whatsapp).map((m) => m.sender);
-  const igAfter = applyNicknameMapping(loaded.instagram.messages, perPlatform.instagram).map((m) => m.sender);
-  assert.deepEqual(waAfter, ['Him', 'Her']);
-  assert.deepEqual(igAfter, ['Him', 'Her']);
-  assert.equal(combined.aru_x, 'Him');
-  assert.equal(combined.avu_y, 'Her');
-
-  const same = buildSettingsMappings(loaded, { her: 'Aru', him: 'Avu', prevHer: 'Aru' });
-  assert.deepEqual(applyNicknameMapping(loaded.instagram.messages, same.perPlatform.instagram).map((m) => m.sender), ['Her', 'Him']);
+  const swap = { her: 'Avu', him: 'Aru' };
+  assert.deepEqual(buildSettingsMappings(loaded, { instagram: swap }), { instagram: { Avu: 'Her', Aru: 'Him' } });
+  assert.deepEqual(buildSettingsMappings(loaded, { whatsapp: swap, instagram: swap }), {
+    whatsapp: { Avu: 'Her', Aru: 'Him' }, instagram: { Avu: 'Her', Aru: 'Him' },
+  });
+  assert.deepEqual(buildSettingsMappings(loaded, { whatsapp: { her: 'Aru', him: 'Avu' } }), {});
+  assert.throws(() => buildSettingsMappings(loaded, { instagram: { her: 'Avu', him: 'Avu' } }), /two different/i);
 });

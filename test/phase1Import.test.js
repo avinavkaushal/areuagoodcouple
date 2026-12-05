@@ -60,6 +60,20 @@ test('direct WhatsApp parsing requires an order for conflicting dates', () => {
   assert.throws(() => parser.parseWhatsApp(text), /conflicting date orders/i);
 });
 
+test('WhatsApp date-order examples interpret the same written date', async () => {
+  const draft = await parser.readChatImport([file('chat.txt', [
+    '2024-01-01, 12:00 - A: ISO',
+    '21/10/24, 12:00 - B: day-first only',
+    '01/11/24, 12:00 - A: either way',
+  ].join('\n'))]);
+  const { dateFiles: [{ dateSample }] } = parser.resolveChatImport(draft, { timeZone: 'UTC' });
+  assert.deepEqual(dateSample, { written: '01/11/24', dmy: Date.UTC(2024, 10, 1, 12), mdy: Date.UTC(2024, 0, 11, 12) });
+
+  const onlyDayFirst = await parser.readChatImport([file('chat.txt', '21/10/24, 12:00 - A: day-first only')]);
+  const { dateFiles: [fileInfo] } = parser.resolveChatImport(onlyDayFirst, { timeZone: 'UTC' });
+  assert.deepEqual(fileInfo.dateSample, { written: '21/10/24', dmy: Date.UTC(2024, 9, 21, 12), mdy: undefined });
+});
+
 test('Telegram offers personal conversations explicitly and preserves absolute instants in the chosen analysis zone', async () => {
   const first = { from: 'A', from_id: 'user1', date: '2024-05-01T23:30:00-04:00', text: ['see ', { text: 'you' }] };
   const second = { from: 'B', from_id: 'user2', date_unixtimestamp: '1714620720', text: 'https://example.com' };

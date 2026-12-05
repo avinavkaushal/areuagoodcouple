@@ -36,6 +36,7 @@ export default function ResultsView({
   onRemovePlatform,
   onSaveMapping,
   onForgetNames,
+  hasSavedNames,
   onResetChat,
   nameStorageStatus,
   searchKeyword,
@@ -89,10 +90,9 @@ export default function ResultsView({
         loadedPlatforms={loadedPlatforms}
         onAddPlatform={onAddPlatform}
         onRemovePlatform={onRemovePlatform}
-        rawSenders={rawSenders}
-        currentMapping={{ her: herName, him: himName }}
         onSaveMapping={onSaveMapping}
         onForgetNames={onForgetNames}
+        hasSavedNames={hasSavedNames}
         nameStorageStatus={nameStorageStatus}
         onResetChat={onResetChat}
       />

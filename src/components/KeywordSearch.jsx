@@ -2,17 +2,50 @@ import { useState, useRef, useEffect } from 'react';
 import gsap from 'gsap';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js';
 import { formatKeywordGap, getKeywordStats } from '../lib/keywordStats';
+import { observeDecorativeMotion } from '../lib/motion.js';
 import CountUp from './CountUp';
 
 const queryKeyOf = (keyword, wholeWord) => (keyword ? `${keyword}\u0000${wholeWord ? 1 : 0}` : '');
+const keywordExamples = ['sorry', 'love', 'miss you', 'good night'];
 
 function KeywordSearch({ messages, timestampRange, searchKeyword }) {
   const [keyword, setKeyword] = useState('');
   const [debouncedKeyword, setDebouncedKeyword] = useState('');
   const [wholeWord, setWholeWord] = useState(false);
   const [result, setResult] = useState(null);
+  const inputRef = useRef(null);
+  const examplesRef = useRef(null);
   const resultRef = useRef(null);
   const reducedMotion = usePrefersReducedMotion();
+  const animateExamples = !keyword && !reducedMotion;
+
+  useEffect(() => {
+    if (!animateExamples) return;
+
+    const input = inputRef.current;
+    const animation = gsap.timeline({ paused: true, repeat: -1, repeatDelay: 0.18 });
+    for (const word of examplesRef.current.children) {
+      const letters = Array.from(word.children);
+      animation
+        .to(letters, { opacity: 1, duration: 0.24, ease: 'power2.out', stagger: 0.115 }, '+=0.16')
+        .to(letters, { opacity: 0, duration: 0.21, ease: 'power1.inOut', stagger: { each: 0.075, from: 'end' } }, '+=1.1');
+    }
+
+    let visible = false;
+    const syncPlayback = () => animation.paused(!visible || input.matches(':focus'));
+    input.addEventListener('focus', syncPlayback);
+    input.addEventListener('blur', syncPlayback);
+    const stopObserving = observeDecorativeMotion(input, (active) => {
+      visible = active;
+      syncPlayback();
+    });
+    return () => {
+      stopObserving();
+      input.removeEventListener('focus', syncPlayback);
+      input.removeEventListener('blur', syncPlayback);
+      animation.revert();
+    };
+  }, [animateExamples]);
 
   const trimmedKeyword = keyword.trim();
   const dataset = timestampRange ?? messages;
@@ -107,11 +140,7 @@ function KeywordSearch({ messages, timestampRange, searchKeyword }) {
             type="button"
             onClick={() => setWholeWord((prev) => !prev)}
             aria-pressed={wholeWord}
-            className={`min-h-11 text-xs font-sans px-3 rounded-full transition-colors cursor-pointer border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink ${
-              wholeWord
-                ? 'bg-pink/20 text-cloud border-pink font-medium'
-                : 'text-cloud/85 border-cloud/45 hover:text-cloud hover:border-cloud'
-            }`}
+            className="glass-chip min-h-11 rounded-full px-4 text-xs font-sans font-medium text-cloud/85 hover:text-cloud focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink aria-pressed:border-pink/75 aria-pressed:bg-pink/20 aria-pressed:text-cloud cursor-pointer"
           >
             Whole words only
           </button>
@@ -122,16 +151,28 @@ function KeywordSearch({ messages, timestampRange, searchKeyword }) {
             How many times did we say…
           </h2>
           <label htmlFor="keyword-query" className="mt-4 block text-sm font-medium text-cloud">Keyword and variants</label>
-          <input
-            id="keyword-query"
-            type="text"
-            value={keyword}
-            onChange={handleInputChange}
-            placeholder="sorry"
-            aria-label="Keyword and variants"
-            aria-describedby="keyword-variants-hint"
-            className="mt-2 block min-h-11 w-full min-w-0 rounded-lg border border-cloud/55 bg-night/75 px-3 py-2 font-serif text-2xl italic text-pink placeholder:text-cloud/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink sm:text-3xl"
-          />
+          <div className="relative mt-2 font-serif text-2xl italic sm:text-3xl">
+            <input
+              id="keyword-query"
+              ref={inputRef}
+              type="text"
+              value={keyword}
+              onChange={handleInputChange}
+              placeholder={keywordExamples[0]}
+              aria-label="Keyword and variants"
+              aria-describedby="keyword-variants-hint"
+              className={`glass-field glass-field--control [--field-bg:color-mix(in_oklab,var(--color-night)_36%,transparent)] block min-h-11 w-full min-w-0 px-4 py-2 ${animateExamples ? 'placeholder:text-transparent' : 'placeholder:text-cloud/55'}`}
+            />
+            {animateExamples && (
+              <span ref={examplesRef} aria-hidden="true" data-keyword-examples className="pointer-events-none absolute inset-y-0 inset-x-4 grid items-center overflow-hidden whitespace-pre text-cloud/55">
+                {keywordExamples.map((word) => (
+                  <span key={word} className="col-start-1 row-start-1">
+                    {Array.from(word, (letter, index) => <span key={index} className="opacity-0">{letter}</span>)}
+                  </span>
+                ))}
+              </span>
+            )}
+          </div>
           <p id="keyword-variants-hint" className="mt-2 font-sans text-sm text-cloud/85">
             Separate variants with commas.
           </p>

@@ -11,7 +11,7 @@ const weekWidth = cellSize + gridGap;
 const labelWidth = 30;
 const overscan = 5;
 const dateDisplay = { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' };
-const dayControlClass = 'min-h-11 rounded-lg border border-cloud/55 bg-night px-2 text-cloud focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink';
+const dayStepClass = 'glass-chip min-h-11 min-w-11 rounded-full text-xl leading-none text-cloud hover:text-pink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink aria-disabled:opacity-60';
 
 function dateInputValue(day) {
   return day === null ? '' : new Date(day).toISOString().split('T')[0].replace(/^\+/, '');
@@ -274,7 +274,7 @@ function CalendarHeat({ messages, views, counts, firstPlatforms }) {
                     type="button"
                     aria-label="Previous calendar date"
                     aria-disabled={hasInspectedDay && inspectedDay === firstDay}
-                    className={`${dayControlClass} min-w-11 text-xl leading-none aria-disabled:opacity-60`}
+                    className={dayStepClass}
                     onClick={() => stepDate(-1)}
                   >
                     <span aria-hidden="true">‹</span>
@@ -286,14 +286,14 @@ function CalendarHeat({ messages, views, counts, firstPlatforms }) {
                     max={dateInputValue(lastDay)}
                     value={inspectedDate}
                     aria-invalid={Boolean(inspectedDate) && !hasInspectedDay}
-                    className={`${dayControlClass} w-34 text-base sm:text-sm`}
+                    className="glass-field glass-field--control min-h-11 w-34 px-2.5 text-base sm:text-sm"
                     onChange={(event) => inspectDate(event.currentTarget.value, event.currentTarget.valueAsNumber)}
                   />
                   <button
                     type="button"
                     aria-label="Next calendar date"
                     aria-disabled={hasInspectedDay && inspectedDay === lastDay}
-                    className={`${dayControlClass} min-w-11 text-xl leading-none aria-disabled:opacity-60`}
+                    className={dayStepClass}
                     onClick={() => stepDate(1)}
                   >
                     <span aria-hidden="true">›</span>

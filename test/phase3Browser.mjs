@@ -77,6 +77,8 @@ try {
   const him = 'Ishan'.repeat(14);
   const whatsapp = join(temp, `${'WhatsApp chat export '.repeat(7).trim()}.txt`);
   const invalid = join(temp, 'invalid.txt');
+  const ambiguous = join(temp, 'date-order.txt');
+  const instagram = join(temp, 'message_1.json');
   const telegram = join(temp, 'result.json');
   await Promise.all([
     writeFile(whatsapp, [
@@ -85,6 +87,14 @@ try {
       `2025-04-05, 14:03 - ${her}: Tea by the window.`,
     ].join('\n')),
     writeFile(invalid, 'Invalid export content'),
+    writeFile(ambiguous, `03/04/24, 12:00 - ${her}: A date\n04/05/24, 13:00 - ${him}: Another date`),
+    writeFile(instagram, JSON.stringify({
+      participants: [{ name: 'nora_ig' }, { name: 'ishan_ig' }],
+      messages: [
+        { sender_name: 'nora_ig', timestamp_ms: Date.UTC(2024, 4, 1), content: 'An Instagram message.' },
+        { sender_name: 'ishan_ig', timestamp_ms: Date.UTC(2024, 4, 2), content: 'An Instagram reply.' },
+      ],
+    })),
     writeFile(telegram, JSON.stringify({ name: 'Synthetic Telegram', type: 'personal_chat', messages: [
       { id: 1, type: 'message', from: her, from_id: 'user1', date: '2024-05-01T04:00:00Z', text: 'Signal from Telegram.' },
       { id: 2, type: 'message', from: him, from_id: 'user2', date: '2024-05-01T04:02:00Z', text: 'A reply from Telegram.' },
@@ -153,7 +163,7 @@ try {
     const priorCount = events.length;
     await trigger();
     const { params } = await until(() => events.slice(priorCount).find(({ method }) => method === 'Page.fileChooserOpened'), 'native file chooser request');
-    await cdp('DOM.setFileInputFiles', { backendNodeId: params.backendNodeId, files: [file] });
+    await cdp('DOM.setFileInputFiles', { backendNodeId: params.backendNodeId, files: [file].flat() });
   };
   const checkFocusCycle = async () => {
     const modalFocused = 'Boolean(document.activeElement.closest("dialog[open]"))';
@@ -262,6 +272,16 @@ try {
 
   await pickFile(() => pressButton('CHOOSE CHAT EXPORT FILE(S)'), invalid);
   await waitFor('!!document.querySelector("[role=alert]")?.textContent.trim()', 'announced upload error');
+  await pickFile(() => pressButton('CHOOSE CHAT EXPORT FILE(S)'), ambiguous);
+  await waitFor(`(() => {
+    const label = Array.from(document.querySelectorAll('label')).find(label => label.textContent.includes('WhatsApp date order'));
+    const select = label?.querySelector('select');
+    const details = label?.closest('fieldset').textContent;
+    return select?.value === 'dmy' && select.options[0].text === 'Day-first (DD/MM/YYYY)'
+      && select.options[1].text === 'Month-first (MM/DD/YYYY)' && details.includes('03/04/24')
+      && details.includes('3 April 2024') && details.includes('4 March 2024');
+  })()`, 'one written WhatsApp date explained in both orders');
+  await pressButton('Choose different files');
   await evaluate(`window.uploadMessages = []; new MutationObserver(() => {
     const message = Array.from(document.querySelectorAll('[role=status]')).find(element => element.textContent.includes('Reading chat files'));
     if (message) window.uploadMessages.push(message.textContent);
@@ -271,13 +291,36 @@ try {
   assert.equal(await evaluate('window.uploadMessages.length > 0'), true, 'upload should announce that it started');
   assert.equal(await evaluate(`document.querySelector('main').textContent.includes(${JSON.stringify(whatsapp.split(/[\\/]/).at(-1))})`), true, 'long export filename is displayed');
   await checkNoOverflow();
+  await click('input[type=checkbox]');
   await pressButton('Confirm & Explore');
   await waitFor(`!!${find('nav[aria-label="Quick jump navigation"]')} && !!${find('#search')}`, 'staged results');
   assert.equal(await evaluate('document.querySelectorAll("main").length'), 1, 'results main landmark');
   assert.equal(await evaluate('document.activeElement.id'), 'main-content', 'focus should move to the story');
 
   const searchInput = '#keyword-query';
-  await evaluate(`${find(searchInput)}.focus()`);
+  const keywordInput = find(searchInput);
+  assert.ok(await evaluate(`${find(searchInput)}.classList.contains('glass-field--control')`));
+  assert.ok(await evaluate('document.querySelector("#search button[aria-pressed]").classList.contains("glass-chip")'));
+  const exampleLayer = find('[data-keyword-examples]');
+  const letterOpacity = (word, letter) => `Number(getComputedStyle(${exampleLayer}.children[${word}].children[${letter}]).opacity)`;
+  const partialOpacity = (word, letter) => `(${letterOpacity(word, letter)} > 0.05 && ${letterOpacity(word, letter)} < 0.95)`;
+  await evaluate(`${keywordInput}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+  await waitFor(`${exampleLayer}?.getAttribute('aria-hidden') === 'true'`, 'the visual examples are hidden from assistive technology');
+  await waitFor(`${partialOpacity(0, 0)} && ${letterOpacity(0, 2)} === 0`, 'the first letter eases in ahead of later letters');
+  await waitFor(`${letterOpacity(0, 4)} === 1`, 'the first example finishes typing');
+  await waitFor(`${partialOpacity(0, 4)} && ${letterOpacity(0, 0)} === 1`, 'the last letter fades out before the first');
+  await waitFor(`${partialOpacity(1, 0)} && ${letterOpacity(0, 0)} === 0`, 'the next example eases in after deletion');
+  assert.equal(await evaluate(`${keywordInput}.value`), '', 'examples must not become search queries');
+  assert.equal(await evaluate(`${find('#search [role=status]')}.textContent`), '');
+  await motion('reduce');
+  await waitFor(`!${exampleLayer} && ${keywordInput}.placeholder === 'sorry'`, 'reduced motion uses a static example');
+  await delay(400);
+  assert.equal(await evaluate(`${keywordInput}.placeholder`), 'sorry');
+  await motion('no-preference');
+  await waitFor(`${exampleLayer} && ${partialOpacity(0, 0)}`, 'examples restart when motion is re-enabled');
+  const pausedOpacity = await evaluate(`(() => { ${keywordInput}.focus(); return ${letterOpacity(0, 0)}; })()`);
+  await delay(400);
+  assert.equal(await evaluate(letterOpacity(0, 0)), pausedOpacity, 'focusing freezes the animation without replacing the example');
   await cdp('Input.insertText', { text: 'a very long phrase and variations, '.repeat(8) + 'last' });
   for (const width of [360, 390, 768, 1280]) {
     await size(width, 800);
@@ -288,7 +331,16 @@ try {
   await evaluate(`(() => { const input = ${find(searchInput)}; input.focus(); input.select(); })()`);
   await cdp('Input.insertText', { text: 'signal' });
   await waitFor(`${find('#search [role=status]')}.textContent.includes('2 occurrences in 1 message')`, 'keyword status with both counts');
-  assert.ok(await controlContrast(searchInput, '::placeholder') >= 4.5, 'the keyword placeholder clears 4.5:1 on the navy theme');
+  const placeholderContrast = await controlContrast(searchInput, '::placeholder');
+  assert.ok(placeholderContrast >= 4.5, 'the keyword placeholder clears 4.5:1 on the navy theme');
+  assert.ok(await controlContrast(searchInput) > placeholderContrast * 1.5, 'typed text is visually stronger than the placeholder');
+  assert.ok(await evaluate(`(() => {
+    const context = document.createElement('canvas').getContext('2d');
+    context.fillStyle = getComputedStyle(${keywordInput}).backgroundColor;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b, alpha] = context.getImageData(0, 0, 1, 1).data;
+    return alpha > 0 && alpha < 128 && r < 25 && g < 25 && b < 65;
+  })()`), 'the search field uses a dark, translucent fill');
   assert.ok(await controlContrast(searchInput, null, 'outline-color') >= 3, 'the keyword focus indicator clears 3:1 on the navy theme');
   console.log('Landing keyboard and file selection, upload feedback, and keyword widths passed.');
 
@@ -312,6 +364,10 @@ try {
   await checkNoOverflow();
   await click(settingsTrigger);
   await checkFocusCycle();
+  const forgetButton = (scope) => `Array.from(document.querySelectorAll(${JSON.stringify(`${scope} button`)})).find(button => button.textContent.trim() === 'Forget saved names')`;
+  await waitFor(`(${forgetButton('dialog[open]')})?.disabled === false`, 'remembering names enables Forget');
+  await pressButton('Forget saved names', 'dialog[open] button');
+  await waitFor(`(${forgetButton('dialog[open]')})?.disabled === true && document.querySelector('dialog[open] [role=status]').textContent === 'Saved names cleared.'`, 'forgetting names disables the action immediately');
   await key('Escape');
   await waitFor(`document.activeElement === ${find(settingsTrigger)} && !document.querySelector('dialog[open]')`, 'Settings focus restoration');
 
@@ -382,6 +438,9 @@ try {
   assert.equal(await evaluate(`Boolean(${find('#activity [data-selected=true]')})`), true, 'the selected hour is marked in the grid');
   assert.ok(await controlContrast('#calendar-date') >= 4.5, 'calendar control text contrast');
   assert.ok(await controlContrast('#activity-time') >= 4.5, 'activity control text contrast');
+  for (const selector of ['#calendar-date', '#activity-day', '#activity-time']) {
+    assert.ok(await evaluate(`${find(selector)}.classList.contains('glass-field--control')`), `${selector} uses the shared glass control`);
+  }
   await checkNoOverflow();
   console.log('Keyboard chart inspection and exact values at 360px passed.');
 
@@ -424,9 +483,34 @@ try {
   await pressButton('Switch / Upload Another Chat', 'dialog[open] button');
   await pressButton('Yes', '[aria-label="Confirm switch chat"] button');
   await waitFor('document.activeElement.id === "main-content" && !document.querySelector("#search")', 'switch to focused landing page');
-  await pickFile(() => pressButton('CHOOSE CHAT EXPORT FILE(S)'), whatsapp);
-  await pressButton('Confirm & Explore');
+  await evaluate(`Array.from(document.querySelectorAll('button[aria-controls]')).find(button => button.textContent.includes('Do you store anything?')).click()`);
+  await waitFor(`(${forgetButton('main')})?.disabled === true`, 'FAQ reflects that no names are saved');
+  await pickFile(() => pressButton('CHOOSE CHAT EXPORT FILE(S)'), [whatsapp, instagram]);
+  await waitFor('!!document.querySelector("input[type=checkbox]")', 'batch preview with opt-in');
+  await click('input[type=checkbox]');
+  await pressButton('Confirm & Unify Chats');
   await waitFor('!!document.querySelector("#search")', 'second story after switching');
+  await click(settingsTrigger);
+  const roleSelect = (platform, index = 0) => `Array.from(document.querySelectorAll('dialog[open] fieldset')).find(field => field.querySelector('legend')?.textContent === '${platform} participants')?.querySelectorAll('select')[${index}]`;
+  const whatsappHer = roleSelect('WhatsApp');
+  const instagramHer = roleSelect('Instagram');
+  await waitFor(`!!(${whatsappHer}) && !!(${instagramHer})`, 'Settings shows assignments for both imported sources');
+  await waitFor(`(${forgetButton('dialog[open]')})?.disabled === false`, 'remembering again re-enables Forget');
+  const originalWhatsApp = await evaluate(`(${whatsappHer}).value`);
+  const nextInstagram = await evaluate(`Array.from((${instagramHer}).options).find(option => !option.selected).value`);
+  await evaluate(`(() => {
+    const select = ${instagramHer};
+    select.value = ${JSON.stringify(nextInstagram)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  assert.equal(await evaluate(`(${whatsappHer}).value`), originalWhatsApp, 'editing Instagram leaves WhatsApp in place');
+  assert.notEqual(await evaluate(`(${roleSelect('Instagram', 1)}).value`), nextInstagram, 'each person has a distinct role');
+  await pressButton('Save & Update Story', 'dialog[open] button');
+  await waitFor(`!document.querySelector('dialog[open]') && !document.body.innerText.includes('Updating participant stats')`, 'participant changes published');
+  await click(settingsTrigger);
+  await waitFor(`(${whatsappHer})?.value === ${JSON.stringify(originalWhatsApp)} && (${instagramHer})?.value === ${JSON.stringify(nextInstagram)}`, 'reopening Settings shows the saved platform-specific assignments');
+  await key('Escape');
+  await waitFor('!document.querySelector("dialog[open]")', 'Settings closes after checking assignments');
   await evaluate('window.scrollTo({ top: 2000, behavior: "instant" })');
   await waitFor('document.querySelector(".ambient") !== window.previousAmbient && Number(document.querySelector(".ambient").style.getPropertyValue("--scroll")) > 0', 'new ambient canvas tracks scroll after repeat import');
   assert.ok(await evaluate('performance.getEntriesByType("resource").some(({ name }) => /analyzerWorker-/.test(name))'), 'normal imports load the analyzer worker');
@@ -435,8 +519,10 @@ try {
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.Worker = undefined;' });
   await cdp('Page.reload');
   await waitFor(`!!${find(cafeTrigger)} && !${find('#search')}`, 'reload discards the active story');
-  await pickFile(() => pressButton('CHOOSE CHAT EXPORT FILE(S)'), whatsapp);
-  await pressButton('Confirm & Explore');
+  await pickFile(() => pressButton('CHOOSE CHAT EXPORT FILE(S)'), [whatsapp, instagram]);
+  const confirmedRole = (platform) => `Array.from(document.querySelectorAll('main fieldset')).find(field => field.querySelector('legend')?.textContent === '${platform} participants')?.querySelector('select')?.value`;
+  await waitFor(`(${confirmedRole('WhatsApp')}) === ${JSON.stringify(originalWhatsApp)} && (${confirmedRole('Instagram')}) === ${JSON.stringify(nextInstagram)}`, 'only the Instagram change is remembered after reload');
+  await pressButton('Confirm & Unify Chats');
   await waitFor(`!!${find(searchInput)}`, 'results with workers unavailable');
   await evaluate(`${find(searchInput)}.focus()`);
   await cdp('Input.insertText', { text: 'signal' });

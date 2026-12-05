@@ -5,6 +5,7 @@ import {
   forgetStoredNicknameConfig,
   getChatMapping,
   getStoredNicknameConfig,
+  hasStoredNicknameConfig,
   rememberChatMapping,
   saveStoredNicknameConfig,
   resolveSenderMapping,
@@ -29,7 +30,6 @@ const Env3D = lazy(() => import('./components/Env3D'));
 const loadResults = () => import('./components/ResultsView');
 const ResultsView = lazy(loadResults);
 const emptyPlatforms = {};
-const senders = ['Her', 'Him'];
 
 function App() {
   const [is3DOpen, setIs3DOpen] = useState(() => {
@@ -55,6 +55,16 @@ function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [exportGuideTab, setExportGuideTab] = useState('whatsapp');
   const [nameStorageStatus, setNameStorageStatus] = useState('');
+  const [hasSavedNames, setHasSavedNames] = useState(hasStoredNicknameConfig);
+
+  useEffect(() => {
+    const syncSavedNames = () => {
+      setHasSavedNames(hasStoredNicknameConfig());
+      setNameStorageStatus('');
+    };
+    window.addEventListener('storage', syncSavedNames);
+    return () => window.removeEventListener('storage', syncSavedNames);
+  }, []);
 
   const fileInputRef = useRef(null);
   const addPlatformInputRef = useRef(null);
@@ -277,7 +287,9 @@ function App() {
   }
 
   function saveRememberedMappings(records) {
-    setNameStorageStatus(saveStoredNicknameConfig(records)
+    const saved = saveStoredNicknameConfig(records);
+    setHasSavedNames(hasStoredNicknameConfig());
+    setNameStorageStatus(saved
       ? ''
       : 'Could not save names on this device. Your current story still has its assignments.');
   }
@@ -323,7 +335,9 @@ function App() {
 
   const handleForgetNames = () => {
     sessionMappings.current = {};
-    setNameStorageStatus(forgetStoredNicknameConfig()
+    const forgotten = forgetStoredNicknameConfig();
+    setHasSavedNames(hasStoredNicknameConfig());
+    setNameStorageStatus(forgotten
       ? 'Saved names cleared.'
       : 'Could not clear saved names in this browser.');
   };
@@ -353,21 +367,22 @@ function App() {
     });
   };
 
-  const handleSaveSettingsMapping = ({ her, him, prevHer }) => {
-    if (her === him) return;
+  const handleSaveSettingsMapping = (choices) => {
     void runJob('update', 'Updating participant stats…', async (client, work) => {
-      const { perPlatform } = buildSettingsMappings(loadedPlatforms, { her, him, prevHer, activePlatform: currentChat.platform });
-      const changed = await client.request('prepare', { mappings: perPlatform }, work);
+      const mappings = buildSettingsMappings(loadedPlatforms, choices);
+      if (Object.keys(mappings).length === 0) return;
+      const changed = await client.request('prepare', { mappings }, work);
       await publishStory(client, changed, platform, work);
       work.signal.throwIfAborted();
       let session = sessionMappings.current;
       let remembered = getStoredNicknameConfig();
       let updateRemembered = false;
-      for (const [key, chat] of Object.entries(loadedPlatforms)) {
-        const [nextHer, nextHim] = senders.map((role) => chat.rawSenders.find((name) => perPlatform[key][name] === role));
-        session = rememberChatMapping(session, chat, nextHer, nextHim);
+      for (const key of Object.keys(mappings)) {
+        const chat = loadedPlatforms[key];
+        const { her, him } = choices[key];
+        session = rememberChatMapping(session, chat, her, him);
         if (getChatMapping(remembered, chat)) {
-          remembered = rememberChatMapping(remembered, chat, nextHer, nextHim);
+          remembered = rememberChatMapping(remembered, chat, her, him);
           updateRemembered = true;
         }
       }
@@ -433,7 +448,7 @@ function App() {
                 activeTab={exportGuideTab}
                 onSelectTab={setExportGuideTab}
               />
-              <FaqAccordion onForgetNames={handleForgetNames} nameStorageStatus={nameStorageStatus} />
+              <FaqAccordion onForgetNames={handleForgetNames} hasSavedNames={hasSavedNames} nameStorageStatus={nameStorageStatus} />
               <SiteFooter
                 onUnlock={() => setIs3DOpen(true)}
                 photos={photos}
@@ -474,6 +489,7 @@ function App() {
         onRemovePlatform={handleRemovePlatform}
         onSaveMapping={handleSaveSettingsMapping}
         onForgetNames={handleForgetNames}
+        hasSavedNames={hasSavedNames}
         onResetChat={handleResetChat}
         nameStorageStatus={nameStorageStatus}
         searchKeyword={searchKeyword}

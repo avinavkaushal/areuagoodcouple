@@ -4,6 +4,7 @@ import RememberNames from './RememberNames';
 
 const platformName = { whatsapp: 'WhatsApp', telegram: 'Telegram', instagram: 'Instagram' };
 const dateOrders = { dmy: 'Day-first', mdy: 'Month-first' };
+const datePatterns = { dmy: 'DD/MM/YYYY', mdy: 'MM/DD/YYYY' };
 const dateFormat = { day: 'numeric', month: 'long', year: 'numeric' };
 const field = 'min-w-0 w-full max-w-full glass-field px-3 py-2.5 text-sm';
 const card = 'min-w-0 w-full space-y-2 rounded-2xl border border-glass-divider p-3.5';
@@ -64,7 +65,7 @@ function RowDetails({ count, label, loadPage, itemLabel = 'Line', timing = false
 }
 
 function WhatsAppDates({ file, revision, busy, onDateOrder, onRows }) {
-  const { id, name, detectedOrder, order, exclusionCounts, previews, totalRows, timingExclusionCount } = file;
+  const { id, name, detectedOrder, order, exclusionCounts, dateSample, totalRows, timingExclusionCount } = file;
   const availableOrders = detectedOrder === 'iso' ? ['dmy'] : Object.keys(dateOrders);
   const selectedCount = order ? exclusionCounts[order] : 0;
   const highExclusion = selectedCount > 0 && selectedCount * 20 >= totalRows;
@@ -79,10 +80,20 @@ function WhatsAppDates({ file, revision, busy, onDateOrder, onRows }) {
           <select className={field} value={order ?? ''} disabled={busy} onChange={(event) => onDateOrder(id, event.target.value)}>
             {order === null && <option value="" disabled>Choose a date order</option>}
             {Object.entries(dateOrders).map(([value, label]) => (
-              <option key={value} value={value}>{label}{previews[value] !== undefined ? ` · ${displayDate(previews[value])}` : ''}</option>
+              <option key={value} value={value}>{label} ({datePatterns[value]})</option>
             ))}
           </select>
         </label>
+      )}
+      {dateSample && (
+        <p className="text-sm text-cloud/85">
+          Export date <strong>{dateSample.written}</strong>
+          {availableOrders.map((value) => (
+            <span key={value} className="block">
+              {dateOrders[value]} reads as {dateSample[value] === undefined ? 'an invalid date' : displayDate(dateSample[value])}.
+            </span>
+          ))}
+        </p>
       )}
       {detectedOrder === 'conflict' && (
         <p className="text-xs text-amber-200">This file contains conflicting date orders. Choose how to interpret it.</p>

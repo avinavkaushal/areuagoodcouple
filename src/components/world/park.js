@@ -1,6 +1,7 @@
 // park.js — BBMP Community Park & Children's Playground (Bengaluru Urban Green Space)
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makeSoftLightPoolTexture } from './textures.js';
 import { mergeStaticByMaterial } from './merge.js';
 import { derivePbrMapsFromTexture } from './pbrTextures.js';
@@ -307,37 +308,195 @@ function makeFountainPoolTexture() {
   }
   const rng = mulberry32(9923);
 
-  // Clear aquatic blue-cyan base
-  const grad = c.createRadialGradient(128, 128, 10, 128, 128, 128);
-  grad.addColorStop(0, '#38bdf8');
-  grad.addColorStop(0.65, '#0284c7');
-  grad.addColorStop(1, '#0369a1');
+  // Layered aquatic depth gradient (bright sunlit aquamarine core to deep teal rim)
+  const grad = c.createRadialGradient(128, 128, 8, 128, 128, 128);
+  grad.addColorStop(0, '#67e8f9');
+  grad.addColorStop(0.28, '#38bdf8');
+  grad.addColorStop(0.66, '#0284c7');
+  grad.addColorStop(0.88, '#075985');
+  grad.addColorStop(1, '#0c4a6e');
   c.fillStyle = grad;
   c.fillRect(0, 0, 256, 256);
 
-  // Concentric caustic ripples & soft highlights
-  c.lineWidth = 2.5;
-  for (let r = 16; r < 128; r += 16) {
-    c.strokeStyle = `rgba(255, 255, 255, ${0.12 + (1 - r / 128) * 0.26})`;
+  // Soft radial caustic pools in mid-basin depth
+  for (let i = 0; i < 18; i++) {
+    const ang = rng() * Math.PI * 2;
+    const dist = 22 + rng() * 76;
+    const cx = 128 + Math.cos(ang) * dist;
+    const cy = 128 + Math.sin(ang) * dist;
+    const rad = 10 + rng() * 18;
+    const cg = c.createRadialGradient(cx, cy, 1, cx, cy, rad);
+    cg.addColorStop(0, 'rgba(224, 242, 254, 0.24)');
+    cg.addColorStop(0.55, 'rgba(125, 211, 252, 0.10)');
+    cg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    c.fillStyle = cg;
     c.beginPath();
-    c.arc(128, 128, r, 0, Math.PI * 2);
+    c.arc(cx, cy, rad, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  // Primary concentric caustic ripples with gentle organic wave modulation
+  for (let r = 18; r < 124; r += 16) {
+    const strength = 1 - r / 128;
+    c.lineWidth = 2.0 + strength * 1.4;
+    c.strokeStyle = `rgba(224, 242, 254, ${(0.11 + strength * 0.24).toFixed(3)})`;
+    c.beginPath();
+    const steps = 64;
+    for (let s = 0; s <= steps; s++) {
+      const a = (s / steps) * Math.PI * 2;
+      const wobble = Math.sin(a * 6 + r * 0.18) * 1.6 + Math.cos(a * 11 - r * 0.12) * 0.9;
+      const px = 128 + Math.cos(a) * (r + wobble);
+      const py = 128 + Math.sin(a) * (r + wobble);
+      if (s === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+    c.closePath();
     c.stroke();
   }
 
-  // Sparkling specular flecks
-  for (let f = 0; f < 90; f++) {
-    const fx = 128 + (rng() - 0.5) * 220;
-    const fy = 128 + (rng() - 0.5) * 220;
-    const dist = Math.hypot(fx - 128, fy - 128);
-    if (dist < 120) {
-      c.fillStyle = 'rgba(255, 255, 255, 0.7)';
-      c.fillRect(fx, fy, 2, 2);
-    }
+  // Secondary delicate partial caustic arcs between primary rings
+  c.lineWidth = 1.25;
+  for (let k = 0; k < 22; k++) {
+    const r = 14 + rng() * 102;
+    const startA = rng() * Math.PI * 2;
+    const spanA = 0.5 + rng() * 1.1;
+    c.strokeStyle = `rgba(255, 255, 255, ${(0.10 + (1 - r / 128) * 0.16).toFixed(3)})`;
+    c.beginPath();
+    c.arc(128, 128, r, startA, startA + spanA);
+    c.stroke();
+  }
+
+  // Crisp subtle specular shimmer glints
+  for (let f = 0; f < 64; f++) {
+    const ang = rng() * Math.PI * 2;
+    const dist = Math.sqrt(rng()) * 114;
+    const fx = 128 + Math.cos(ang) * dist;
+    const fy = 128 + Math.sin(ang) * dist;
+    const rad = 0.9 + rng() * 1.8;
+    c.fillStyle = rng() > 0.35 ? 'rgba(240, 249, 255, 0.58)' : 'rgba(186, 230, 253, 0.42)';
+    c.beginPath();
+    c.arc(fx, fy, rad, 0, Math.PI * 2);
+    c.fill();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makePaintedWoodSlatTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const c = canvas.getContext('2d');
+  if (!c) {
+    return new THREE.CanvasTexture(canvas);
+  }
+  const rng = mulberry32(5519);
+
+  // Neutral mid-tone base for clean tangent-space wood-grain PBR map derivation
+  c.fillStyle = '#888888';
+  c.fillRect(0, 0, 256, 128);
+
+  // Horizontal brushed wood fibers
+  for (let y = 0; y < 128; y++) {
+    const wave = Math.sin(y * 0.22) * 10 + Math.sin(y * 0.61) * 5;
+    const shade = Math.max(85, Math.min(185, Math.round(136 + wave + (rng() - 0.5) * 18)));
+    c.fillStyle = `rgb(${shade},${shade},${shade})`;
+    c.fillRect(0, y, 256, 1);
+  }
+
+  // Subtle growth-ring grain lines
+  for (let g = 0; g < 34; g++) {
+    const y0 = rng() * 128;
+    const amp = 2 + rng() * 5;
+    const freq = 0.015 + rng() * 0.03;
+    const phase = rng() * Math.PI * 2;
+    const bright = rng() > 0.45;
+    c.strokeStyle = bright ? 'rgba(220, 220, 220, 0.28)' : 'rgba(60, 60, 60, 0.30)';
+    c.lineWidth = 0.8 + rng() * 1.4;
+    c.beginPath();
+    for (let x = 0; x <= 256; x += 8) {
+      const y = y0 + Math.sin(x * freq + phase) * amp;
+      if (x === 0) c.moveTo(x, y);
+      else c.lineTo(x, y);
+    }
+    c.stroke();
+  }
+
+  // Subtle plank edge paint wear (slightly smoother along bevel edges)
+  const topEdge = c.createLinearGradient(0, 0, 0, 14);
+  topEdge.addColorStop(0, 'rgba(235, 235, 235, 0.38)');
+  topEdge.addColorStop(1, 'rgba(235, 235, 235, 0)');
+  c.fillStyle = topEdge;
+  c.fillRect(0, 0, 256, 14);
+
+  const botEdge = c.createLinearGradient(0, 114, 0, 128);
+  botEdge.addColorStop(0, 'rgba(235, 235, 235, 0)');
+  botEdge.addColorStop(1, 'rgba(235, 235, 235, 0.38)');
+  c.fillStyle = botEdge;
+  c.fillRect(0, 114, 256, 14);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 1);
+  return tex;
+}
+
+function makeFountainStoneTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const c = canvas.getContext('2d');
+  if (!c) {
+    return new THREE.CanvasTexture(canvas);
+  }
+  const rng = mulberry32(6617);
+
+  // Warm weathered Bengaluru granite/limestone base
+  c.fillStyle = '#9aa3ae';
+  c.fillRect(0, 0, 256, 256);
+
+  // Subtle carved lathe striations
+  for (let y = 0; y < 256; y += 2) {
+    const tone = Math.round(146 + Math.sin(y * 0.14) * 10 + (rng() - 0.5) * 14);
+    c.fillStyle = `rgb(${tone},${tone + 2},${tone + 4})`;
+    c.fillRect(0, y, 256, 2);
+  }
+
+  // Fine mineral grain & warm lichen flecks
+  for (let i = 0; i < 1100; i++) {
+    const x = rng() * 256;
+    const y = rng() * 256;
+    const sz = 1 + rng() * 2.5;
+    c.fillStyle = rng() > 0.52 ? 'rgba(226, 232, 240, 0.18)' : 'rgba(51, 65, 85, 0.20)';
+    c.fillRect(x, y, sz, sz);
+  }
+
+  // Subtle mossy patina bands near waterline and lower stone joints
+  for (let m = 0; m < 190; m++) {
+    const mx = rng() * 256;
+    const my = rng() * 256;
+    const inBand = (my > 140 && my < 238) || (my > 16 && my < 58);
+    if (!inBand && rng() > 0.22) continue;
+    const rad = 3 + rng() * 11;
+    const mg = c.createRadialGradient(mx, my, 1, mx, my, rad);
+    mg.addColorStop(0, `rgba(48, 86, 52, ${(0.16 + rng() * 0.16).toFixed(2)})`);
+    mg.addColorStop(1, 'rgba(48, 86, 52, 0)');
+    c.fillStyle = mg;
+    c.beginPath();
+    c.arc(mx, my, rad, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -1027,6 +1186,30 @@ export function setupPark(ctx, parentGroup) {
   const gateFrameVertGeo = track(new THREE.BoxGeometry(0.045, 1.25, 0.045));
   const gateBarGeo = track(new THREE.CylinderGeometry(0.012, 0.012, 1.22, 6));
   const gateMedallionGeo = track(new THREE.TorusGeometry(0.22, 0.018, 8, 20));
+  const gateScrollRingGeo = track(new THREE.TorusGeometry(0.068, 0.010, 6, 14));
+  const gateArchScrollGeo = track(new THREE.TorusGeometry(0.11, 0.011, 6, 14, Math.PI));
+  const gateOuterRingGeo = track(new THREE.TorusGeometry(0.268, 0.011, 6, 20));
+  const gateSpokeGeo = track(new THREE.CylinderGeometry(0.008, 0.008, 0.056, 5));
+  const gateInnerRingGeo = track(new THREE.TorusGeometry(0.125, 0.012, 6, 16));
+  const gateCenterBossGeo = track(new THREE.SphereGeometry(0.032, 8, 8));
+  const gateFinialGeo = track(new THREE.ConeGeometry(0.020, 0.065, 4));
+
+  const pushGatePart = (bucket, baseGeo, x, y, z, rz = 0, sx = 1, sy = 1, sz = 1) => {
+    let g = baseGeo.clone();
+    if (g.index) {
+      const nonIdx = g.toNonIndexed();
+      g.dispose();
+      g = nonIdx;
+    }
+    if (sx !== 1 || sy !== 1 || sz !== 1) g.scale(sx, sy, sz);
+    if (rz !== 0) g.rotateZ(rz);
+    g.translate(x, y, z);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv && g.attributes.position) {
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    }
+    bucket.push(g);
+  };
 
   [-1, 1].forEach((dir) => {
     const gatePivot = new THREE.Group();
@@ -1034,28 +1217,69 @@ export function setupPark(ctx, parentGroup) {
     gatePivot.rotation.y = dir * Math.PI * 0.5; // 90deg: leaf lies parallel to the path, clear of the opening
 
     const leafCenter = -dir * 0.72;
+    const ironParts = [];
+    const goldParts = [];
+
     [0.18, 0.75, 1.32].forEach((gy) => {
-      const hBar = new THREE.Mesh(gateFrameHorizGeo, wroughtIronMat);
-      hBar.position.set(leafCenter, gy, 0);
-      gatePivot.add(hBar);
+      pushGatePart(ironParts, gateFrameHorizGeo, leafCenter, gy, 0);
     });
 
     [-dir * 0.02, -dir * 1.42].forEach((gx) => {
-      const vPost = new THREE.Mesh(gateFrameVertGeo, wroughtIronMat);
-      vPost.position.set(gx, 0.75, 0);
-      gatePivot.add(vPost);
+      pushGatePart(ironParts, gateFrameVertGeo, gx, 0.75, 0);
     });
 
     for (let b = 1; b <= 6; b++) {
       const bx = -dir * (b * 0.2);
-      const bar = new THREE.Mesh(gateBarGeo, wroughtIronMat);
-      bar.position.set(bx, 0.75, 0);
-      gatePivot.add(bar);
+      pushGatePart(ironParts, gateBarGeo, bx, 0.75, 0);
+      // Small brass spear finial crowning each inner vertical bar
+      pushGatePart(goldParts, gateFinialGeo, bx, 1.372, 0);
     }
 
-    const medallion = new THREE.Mesh(gateMedallionGeo, goldAccentMat);
-    medallion.position.set(leafCenter, 0.75, 0);
-    gatePivot.add(medallion);
+    // Upper & lower frieze scrollwork rings tucked cleanly inside each picket bay
+    [0.11, 0.30, 0.50, 0.70, 0.90, 1.10, 1.31].forEach((offset) => {
+      const sx = -dir * offset;
+      pushGatePart(ironParts, gateScrollRingGeo, sx, 1.21, 0);
+      pushGatePart(ironParts, gateScrollRingGeo, sx, 0.29, 0);
+    });
+
+    // Outer wrought-iron framing ring & diagonal spokes around the medallion
+    pushGatePart(ironParts, gateOuterRingGeo, leafCenter, 0.75, 0);
+    for (let s = 0; s < 4; s++) {
+      const sa = Math.PI * 0.25 + s * Math.PI * 0.5;
+      pushGatePart(
+        ironParts,
+        gateSpokeGeo,
+        leafCenter + Math.cos(sa) * 0.244,
+        0.75 + Math.sin(sa) * 0.244,
+        0,
+        sa - Math.PI * 0.5
+      );
+    }
+
+    // Four symmetric C-scroll tendrils flanking the medallion
+    [-1, 1].forEach((side) => {
+      pushGatePart(ironParts, gateArchScrollGeo, leafCenter + side * 0.33, 0.91, 0, -side * 0.55);
+      pushGatePart(ironParts, gateArchScrollGeo, leafCenter + side * 0.33, 0.59, 0, Math.PI + side * 0.55);
+    });
+
+    // Gold medallion, inner rosette ring & subtle flattened center boss (merged into 1 gold draw call)
+    pushGatePart(goldParts, gateMedallionGeo, leafCenter, 0.75, 0);
+    pushGatePart(goldParts, gateInnerRingGeo, leafCenter, 0.75, 0);
+    pushGatePart(goldParts, gateCenterBossGeo, leafCenter, 0.75, 0, 0, 1, 1, 0.55);
+
+    const mergedIronGeo = BufferGeometryUtils.mergeGeometries(ironParts, false);
+    ironParts.forEach((g) => g.dispose());
+    if (mergedIronGeo) {
+      const leafIronMesh = new THREE.Mesh(track(mergedIronGeo), wroughtIronMat);
+      gatePivot.add(leafIronMesh);
+    }
+
+    const mergedGoldGeo = BufferGeometryUtils.mergeGeometries(goldParts, false);
+    goldParts.forEach((g) => g.dispose());
+    if (mergedGoldGeo) {
+      const leafGoldMesh = new THREE.Mesh(track(mergedGoldGeo), goldAccentMat);
+      gatePivot.add(leafGoldMesh);
+    }
 
     gatePivot.userData.excludeFromMerge = true;
     parkGroup.add(gatePivot);
@@ -1708,8 +1932,8 @@ export function setupPark(ctx, parentGroup) {
   const plinthStep1Geo = track(new THREE.CylinderGeometry(2.32, 2.38, 0.11, 8));
   const plinthStep2Geo = track(new THREE.CylinderGeometry(2.12, 2.18, 0.12, 8));
   const mantapaFloorMat = track(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65 }));
-  const mangaloreTileDarkMat = track(new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.72, flatShading: true }));
-  const mangaloreTileLightMat = track(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.68, flatShading: true }));
+  const mangaloreTileDarkMat = track(new THREE.MeshStandardMaterial({ color: 0x8a2e10, roughness: 0.76, metalness: 0.03, flatShading: true }));
+  const mangaloreTileLightMat = track(new THREE.MeshStandardMaterial({ color: 0xc25b0d, roughness: 0.56, metalness: 0.06, flatShading: true }));
 
   const plinth1 = new THREE.Mesh(plinthStep1Geo, copingStoneMat);
   plinth1.position.set(0, 0.055, 0);
@@ -1804,6 +2028,62 @@ export function setupPark(ctx, parentGroup) {
   upperRoof.castShadow = true;
   gazeboGroup.add(upperRoof);
 
+  // Octagonal hip ridge-cap tiles & eave fascia trim (reuses existing copingStoneMat & mangaloreTileDarkMat)
+  const _ridgeUp = new THREE.Vector3(0, 1, 0);
+  const _ridgeStart = new THREE.Vector3();
+  const _ridgeEnd = new THREE.Vector3();
+  const _ridgeDir = new THREE.Vector3();
+
+  const lowerRidgeLen = Math.hypot(2.58 - 1.35, 2.76 - 2.39);
+  const lowerRidgeGeo = track(new THREE.CylinderGeometry(0.030, 0.040, lowerRidgeLen, 6));
+  const upperRidgeLen = Math.hypot(1.65 - 0.08, 3.74 - 3.08);
+  const upperRidgeGeo = track(new THREE.CylinderGeometry(0.026, 0.038, upperRidgeLen, 6));
+  const lowerFasciaLen = 2 * 2.58 * Math.sin(Math.PI / 8) + 0.02;
+  const lowerFasciaGeo = track(new THREE.BoxGeometry(lowerFasciaLen, 0.055, 0.045));
+  const upperFasciaLen = 2 * 1.65 * Math.sin(Math.PI / 8) + 0.02;
+  const upperFasciaGeo = track(new THREE.BoxGeometry(upperFasciaLen, 0.048, 0.040));
+
+  const lowerApothem = 2.58 * Math.cos(Math.PI / 8);
+  const upperApothem = 1.65 * Math.cos(Math.PI / 8);
+
+  for (let i = 0; i < 8; i++) {
+    const cornerAng = i * (Math.PI / 4) + Math.PI / 8;
+    const sc = Math.sin(cornerAng);
+    const cc = Math.cos(cornerAng);
+
+    // Lower roof stone-toned ridge cap (eave -> upper neck intersection)
+    _ridgeStart.set(sc * 2.58, 2.41, cc * 2.58);
+    _ridgeEnd.set(sc * 1.35, 2.78, cc * 1.35);
+    _ridgeDir.subVectors(_ridgeEnd, _ridgeStart).normalize();
+    const lRidge = new THREE.Mesh(lowerRidgeGeo, copingStoneMat);
+    lRidge.position.addVectors(_ridgeStart, _ridgeEnd).multiplyScalar(0.5);
+    lRidge.quaternion.setFromUnitVectors(_ridgeUp, _ridgeDir);
+    gazeboGroup.add(lRidge);
+
+    // Upper roof dark terracotta ridge cap (high contrast against warmer upper tile sheen)
+    _ridgeStart.set(sc * 1.65, 3.10, cc * 1.65);
+    _ridgeEnd.set(sc * 0.08, 3.76, cc * 0.08);
+    _ridgeDir.subVectors(_ridgeEnd, _ridgeStart).normalize();
+    const uRidge = new THREE.Mesh(upperRidgeGeo, mangaloreTileDarkMat);
+    uRidge.position.addVectors(_ridgeStart, _ridgeEnd).multiplyScalar(0.5);
+    uRidge.quaternion.setFromUnitVectors(_ridgeUp, _ridgeDir);
+    uRidge.castShadow = true;
+    gazeboGroup.add(uRidge);
+
+    // Eave fascia trim framing the octagonal silhouette cleanly at dusk & noon
+    const midAng = i * (Math.PI / 4) + Math.PI / 4;
+    const lFascia = new THREE.Mesh(lowerFasciaGeo, copingStoneMat);
+    lFascia.position.set(Math.sin(midAng) * lowerApothem, 2.385, Math.cos(midAng) * lowerApothem);
+    lFascia.rotation.y = midAng;
+    gazeboGroup.add(lFascia);
+
+    const uFascia = new THREE.Mesh(upperFasciaGeo, mangaloreTileDarkMat);
+    uFascia.position.set(Math.sin(midAng) * upperApothem, 3.075, Math.cos(midAng) * upperApothem);
+    uFascia.rotation.y = midAng;
+    uFascia.castShadow = true;
+    gazeboGroup.add(uFascia);
+  }
+
   const kalashaBase = new THREE.Mesh(kalashaBaseGeo, goldAccentMat);
   kalashaBase.position.set(0, 3.82, 0);
   gazeboGroup.add(kalashaBase);
@@ -1825,13 +2105,30 @@ export function setupPark(ctx, parentGroup) {
 
   parkGroup.add(gazeboGroup);
 
-  // 2. Upgraded Cast-Iron & Teakwood Slatted Benches (5 Benches Total)
-  // BBMP-style dark green park benches
-  const benchWoodMat = track(new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.62 }));
+  // 2. Upgraded Cast-Iron & Teakwood Slatted Benches (4 Benches Total)
+  // BBMP-style dark green park benches with subtle painted wood-grain PBR shading & beveled slats
+  const benchWoodSourceTex = track(makePaintedWoodSlatTexture());
+  const benchWoodPbr = derivePbrMapsFromTexture('parkBenchWood', benchWoodSourceTex, {
+    normalStrength: 1.5,
+    roughMin: 0.46,
+    roughMax: 0.76,
+    maxSize: 256,
+    renderer: ctx.renderer
+  });
+  const benchWoodMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x14532d,
+      normalMap: benchWoodPbr.normalMap || null,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: benchWoodPbr.roughnessMap || null,
+      roughness: benchWoodPbr.roughnessMap ? 1.0 : 0.62,
+      metalness: 0.04
+    })
+  );
   const benchIronMat = track(new THREE.MeshStandardMaterial({ color: 0x0b2b1a, roughness: 0.45, metalness: 0.55 }));
 
-  const seatSlatGeo = track(new THREE.BoxGeometry(1.65, 0.035, 0.09));
-  const backSlatGeo = track(new THREE.BoxGeometry(1.65, 0.075, 0.03));
+  const seatSlatGeo = track(new RoundedBoxGeometry(1.65, 0.035, 0.09, 1, 0.008));
+  const backSlatGeo = track(new RoundedBoxGeometry(1.65, 0.075, 0.03, 1, 0.007));
   const benchLegFrontGeo = track(new THREE.BoxGeometry(0.055, 0.44, 0.065));
   const benchLegRearGeo = track(new THREE.BoxGeometry(0.055, 0.86, 0.065));
   const benchSeatStringerGeo = track(new THREE.BoxGeometry(0.055, 0.05, 0.48));
@@ -2042,6 +2339,26 @@ export function setupPark(ctx, parentGroup) {
 
   const fountainWaterFlowTex = track(makeFountainWaterFlowTexture());
   const fountainPoolTex = track(makeFountainPoolTexture());
+  const fountainStoneTex = track(makeFountainStoneTexture());
+  const fountainStonePbr = derivePbrMapsFromTexture('parkFountainStone', fountainStoneTex, {
+    normalStrength: 1.8,
+    roughMin: 0.56,
+    roughMax: 0.90,
+    maxSize: 256,
+    renderer: ctx.renderer
+  });
+  const fountainStoneMat = track(
+    new THREE.MeshStandardMaterial({
+      map: fountainStoneTex,
+      normalMap: fountainStonePbr.normalMap || null,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughnessMap: fountainStonePbr.roughnessMap || null,
+      bumpMap: fountainStonePbr.normalMap ? null : fountainStoneTex,
+      bumpScale: 0.012,
+      roughness: fountainStonePbr.roughnessMap ? 1.0 : 0.72,
+      metalness: 0.06
+    })
+  );
 
   // ---- water materials ----
   const fountainPoolMat = track(
@@ -2134,7 +2451,7 @@ export function setupPark(ctx, parentGroup) {
     [0.485, 0.400], [0.470, 0.385], [0.460, 0.360],                    // inner lip
     [0.460, 0.300], [0.00, 0.300]                                      // inner wall + pool floor
   ]);
-  const lowerBasin = new THREE.Mesh(lowerBasinGeo, copingStoneMat);
+  const lowerBasin = new THREE.Mesh(lowerBasinGeo, fountainStoneMat);
   lowerBasin.castShadow = true;
   lowerBasin.receiveShadow = true;
   fountainGroup.add(lowerBasin);
@@ -2181,7 +2498,7 @@ export function setupPark(ctx, parentGroup) {
     [0.29, 0.970], [0.31, 0.992], [0.320, 1.002], [0.310, 1.012], [0.290, 1.012],
     [0.272, 0.995], [0.20, 0.945], [0.10, 0.915], [0.00, 0.912]
   ], 40);
-  const upperBowl = new THREE.Mesh(upperBowlGeo, copingStoneMat);
+  const upperBowl = new THREE.Mesh(upperBowlGeo, fountainStoneMat);
   upperBowl.castShadow = true;
   upperBowl.receiveShadow = true;
   fountainGroup.add(upperBowl);
@@ -2504,7 +2821,7 @@ export function setupPark(ctx, parentGroup) {
     [0.69, 0.00], [0.925, 0.00], [0.925, 0.175], [0.880, 0.175], [0.880, 0.130],
     [0.720, 0.130], [0.720, 0.175], [0.690, 0.175]
   ], 64);
-  const planter = new THREE.Mesh(planterGeo, copingStoneMat);
+  const planter = new THREE.Mesh(planterGeo, fountainStoneMat);
   planter.castShadow = true;
   planter.receiveShadow = true;
   fountainGroup.add(planter);

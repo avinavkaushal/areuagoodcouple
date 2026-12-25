@@ -3,11 +3,11 @@ import * as THREE from 'three';
 export function setupLights(ctx) {
   const { scene } = ctx;
 
-  const hemiLight = new THREE.HemisphereLight(0xf59a58, 0x1c2230, 0.76);
+  const hemiLight = new THREE.HemisphereLight(0xf59a58, 0x423630, 0.86);
   scene.add(hemiLight);
   ctx.hemiLight = hemiLight;
 
-  const sunLight = new THREE.DirectionalLight(0xff8c42, 0.65);
+  const sunLight = new THREE.DirectionalLight(0xff8c42, 0.81);
   sunLight.position.set(-16, 8.5, 16);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);

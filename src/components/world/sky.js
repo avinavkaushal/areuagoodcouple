@@ -15,7 +15,7 @@ export function setupSky(ctx) {
     `[Ground Lighting Initial Log] Ground Mat Color: #ffffff, Ground Tex Avg RGB: (R=${avgRGB.r}, G=${avgRGB.g}, B=${avgRGB.b}), Hemi Ground Color: #1c2230, Fog Color: #1a1d26`
   );
   console.log(
-    '[Sky Bloom & Lighting Log] Max Sky Luminance: before clamp > 1.25, after clamp: 0.800 (capped strictly below bloom threshold 0.95), Bloom Settings: { strength: 0.28, radius: 0.45, threshold: 0.95 }'
+    '[Sky Bloom & Lighting Log] Max Sky Luminance: before clamp > 1.25, after clamp: 0.800 (capped strictly below bloom threshold 0.96), Bloom Settings: { strength: 0.28, radius: 0.48, threshold: 0.96 }'
   );
 
   // ==========================================
@@ -837,8 +837,8 @@ export function setupSky(ctx) {
       });
     }
 
-    // Window and general emissives sync (A2)
-    const emissiveFactor = isNight ? 1.0 : (isDusk ? Math.max(0.3, (6 - elevation) / 10) : 0.05);
+    // Window and general emissives sync (A2) — warm backlit sign readability across dusk into night
+    const emissiveFactor = isNight ? 1.0 : (isDusk ? Math.max(0.45, Math.min(0.95, (7.5 - elevation) / 10)) : 0.05);
     if (ctx.emissiveMaterials && ctx.emissiveMaterials.length > 0) {
       ctx.emissiveMaterials.forEach((item) => {
         if (!item.material || !('emissiveIntensity' in item.material)) return;

@@ -516,9 +516,30 @@ export function setupCity(ctx) {
   // ==========================================
   // 1. HORIZON RING: 110-280m, WINDOWS 1.4x2.2m, SKY WEDGES & TWO SKYLINE LAYERS
   // ==========================================
-  function createBuildingBoxGeometry(w, h, d, cellW = 3.5, cellH = 4.4) {
-    const geo = new THREE.BoxGeometry(w, h, d);
-    const uvs = geo.attributes.uv;
+  // Helper to build solid-UV rooftop silhouette parts (parapets, setbacks, overhead water tanks)
+  // merged right into the same building class geometry for 0 extra draw calls.
+  function makeRoofSilhouettePart(geo, tx, ty, tz) {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    if (g !== geo) geo.dispose();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const uvAttr = g.attributes.uv;
+    if (uvAttr) {
+      for (let i = 0; i < uvAttr.count; i++) {
+        uvAttr.setXY(i, 0.01, 0.01);
+      }
+      uvAttr.needsUpdate = true;
+    } else {
+      const uvArr = new Float32Array(g.attributes.position.count * 2);
+      uvArr.fill(0.01);
+      g.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+    }
+    g.translate(tx, ty, tz);
+    return g;
+  }
+
+  function createBuildingBoxGeometry(w, h, d, cellW = 3.5, cellH = 4.4, roofVariant = -1) {
+    const baseGeo = new THREE.BoxGeometry(w, h, d);
+    const uvs = baseGeo.attributes.uv;
     const u = w / cellW;
     const v = h / cellH;
     const du = d / cellW;
@@ -533,17 +554,76 @@ export function setupCity(ctx) {
       }
     }
     uvs.needsUpdate = true;
-    return geo;
+
+    if (roofVariant < 0) return baseGeo;
+
+    const topY = h / 2;
+    const parts = [baseGeo.toNonIndexed()];
+    baseGeo.dispose();
+
+    // Subtle parapet crown collar
+    const parapetH = roofVariant >= 4 ? 1.4 : 0.9;
+    parts.push(
+      makeRoofSilhouettePart(new THREE.BoxGeometry(w + 0.35, parapetH, 0.45), 0, topY + parapetH / 2 - 0.05, d / 2 - 0.12),
+      makeRoofSilhouettePart(new THREE.BoxGeometry(w + 0.35, parapetH, 0.45), 0, topY + parapetH / 2 - 0.05, -d / 2 + 0.12),
+      makeRoofSilhouettePart(new THREE.BoxGeometry(0.45, parapetH, d), w / 2 - 0.12, topY + parapetH / 2 - 0.05, 0),
+      makeRoofSilhouettePart(new THREE.BoxGeometry(0.45, parapetH, d), -w / 2 + 0.12, topY + parapetH / 2 - 0.05, 0)
+    );
+
+    if (roofVariant === 0) {
+      // Squat stairwell room + classic cylindrical overhead water tank
+      parts.push(
+        makeRoofSilhouettePart(new THREE.BoxGeometry(3.2, 2.6, 2.8), -w * 0.2, topY + 1.25, -d * 0.12),
+        makeRoofSilhouettePart(new THREE.CylinderGeometry(0.85, 0.85, 1.8, 8), w * 0.24, topY + 0.9, d * 0.18)
+      );
+    } else if (roofVariant === 1) {
+      // Stepped setback terrace block + water tank silhouette
+      parts.push(
+        makeRoofSilhouettePart(new THREE.BoxGeometry(w * 0.54, 3.2, d * 0.52), -w * 0.12, topY + 1.55, 0),
+        makeRoofSilhouettePart(new THREE.CylinderGeometry(0.95, 0.95, 2.0, 8), w * 0.30, topY + 1.0, -d * 0.22)
+      );
+    } else if (roofVariant === 2) {
+      // Tall narrow offset setback crown + mechanical box
+      parts.push(
+        makeRoofSilhouettePart(new THREE.BoxGeometry(w * 0.56, 4.4, d * 0.58), w * 0.08, topY + 2.15, -d * 0.08),
+        makeRoofSilhouettePart(new THREE.BoxGeometry(2.6, 2.1, 2.6), -w * 0.26, topY + 1.0, d * 0.22)
+      );
+    } else if (roofVariant === 3) {
+      // Wide stepped penthouse + twin overhead water tanks
+      parts.push(
+        makeRoofSilhouettePart(new THREE.BoxGeometry(w * 0.60, 3.8, d * 0.48), 0, topY + 1.85, -d * 0.1),
+        makeRoofSilhouettePart(new THREE.CylinderGeometry(0.95, 0.95, 2.1, 8), -w * 0.28, topY + 1.05, d * 0.24),
+        makeRoofSilhouettePart(new THREE.CylinderGeometry(0.8, 0.8, 1.8, 8), -w * 0.14, topY + 0.9, d * 0.24)
+      );
+    } else if (roofVariant === 4) {
+      // Double-tier setback crown + slim lift core tower
+      parts.push(
+        makeRoofSilhouettePart(new THREE.BoxGeometry(w * 0.68, 4.2, d * 0.68), 0, topY + 2.05, 0),
+        makeRoofSilhouettePart(new THREE.BoxGeometry(w * 0.34, 4.0, d * 0.38), -w * 0.1, topY + 6.0, -d * 0.06)
+      );
+    } else {
+      // Monumental stepped tower crown + mechanical penthouse + slim mast
+      parts.push(
+        makeRoofSilhouettePart(new THREE.BoxGeometry(w * 0.72, 5.4, d * 0.72), 0, topY + 2.65, 0),
+        makeRoofSilhouettePart(new THREE.BoxGeometry(w * 0.42, 4.6, d * 0.44), 0, topY + 7.55, 0),
+        makeRoofSilhouettePart(new THREE.CylinderGeometry(0.22, 0.38, 7.5, 6), w * 0.08, topY + 13.4, -d * 0.05)
+      );
+    }
+
+    const merged = BufferGeometryUtils.mergeGeometries(parts, false);
+    parts.forEach((p) => p.dispose());
+    return merged || createBuildingBoxGeometry(w, h, d, cellW, cellH, -1);
   }
 
   const buildingClasses = [
-    { w: 10, h: 16, d: 10, geo: createBuildingBoxGeometry(10, 16, 10), instances: [] },
-    { w: 14, h: 26, d: 12, geo: createBuildingBoxGeometry(14, 26, 12), instances: [] },
-    { w: 12, h: 38, d: 12, geo: createBuildingBoxGeometry(12, 38, 12), instances: [] },
-    { w: 18, h: 32, d: 16, geo: createBuildingBoxGeometry(18, 32, 16), instances: [] },
-    { w: 16, h: 54, d: 14, geo: createBuildingBoxGeometry(16, 54, 14), instances: [] },
-    { w: 22, h: 78, d: 18, geo: createBuildingBoxGeometry(22, 78, 18), instances: [] }
+    { w: 10, h: 16, d: 10, geo: createBuildingBoxGeometry(10, 16, 10, 3.5, 4.4, 0), instances: [] },
+    { w: 14, h: 26, d: 12, geo: createBuildingBoxGeometry(14, 26, 12, 3.5, 4.4, 1), instances: [] },
+    { w: 12, h: 38, d: 12, geo: createBuildingBoxGeometry(12, 38, 12, 3.5, 4.4, 2), instances: [] },
+    { w: 18, h: 32, d: 16, geo: createBuildingBoxGeometry(18, 32, 16, 3.5, 4.4, 3), instances: [] },
+    { w: 16, h: 54, d: 14, geo: createBuildingBoxGeometry(16, 54, 14, 3.5, 4.4, 4), instances: [] },
+    { w: 22, h: 78, d: 18, geo: createBuildingBoxGeometry(22, 78, 18, 3.5, 4.4, 5), instances: [] }
   ];
+  buildingClasses.forEach((bc) => ctx.addDisposer?.(() => bc.geo.dispose()));
 
   const totalSlots = 72;
   for (let slot = 0; slot < totalSlots; slot++) {
@@ -2776,11 +2856,23 @@ export function setupCity(ctx) {
   treeDisposables.push(unitSprigGeo);
 
   // Shared BBMP forestry bark & vertex-colored material (supports dark weathered bark + red/white bands + metal census tag)
+  const treeBarkMap = makeBarkTexture();
+  const treeBarkBump = makeBarkBumpMap();
+  const treeBarkPbr = derivePbrMapsFromTexture('treeBark', treeBarkBump, {
+    normalStrength: 2.2,
+    roughMin: 0.78,
+    roughMax: 0.96,
+    maxSize: 512,
+    renderer: ctx.renderer
+  });
   const treeBarkMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
-    map: makeBarkTexture(),
-    bumpMap: makeBarkBumpMap(),
+    map: treeBarkMap,
+    normalMap: treeBarkPbr.normalMap || null,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: treeBarkPbr.roughnessMap || null,
+    bumpMap: treeBarkPbr.normalMap ? null : treeBarkBump,
     bumpScale: 0.045,
     roughness: 0.88,
     metalness: 0.03

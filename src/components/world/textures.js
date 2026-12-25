@@ -1459,16 +1459,25 @@ export function makeContactShadowTexture() {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
 
-  const grad = ctx.createRadialGradient(128, 128, 0, 128, 128, 124);
-  grad.addColorStop(0.0, 'rgba(0, 0, 0, 0.75)');
-  grad.addColorStop(0.4, 'rgba(0, 0, 0, 0.45)');
-  grad.addColorStop(0.75, 'rgba(0, 0, 0, 0.15)');
+  // Silky multi-stop radial falloff reaching pure zero alpha smoothly before the border
+  // (prevents banding rings or clipped edges under carts, scooters, bins, vehicles, benches)
+  const grad = ctx.createRadialGradient(128, 128, 0, 128, 128, 120);
+  grad.addColorStop(0.0, 'rgba(0, 0, 0, 0.72)');
+  grad.addColorStop(0.18, 'rgba(0, 0, 0, 0.60)');
+  grad.addColorStop(0.36, 'rgba(0, 0, 0, 0.42)');
+  grad.addColorStop(0.54, 'rgba(0, 0, 0, 0.24)');
+  grad.addColorStop(0.70, 'rgba(0, 0, 0, 0.11)');
+  grad.addColorStop(0.84, 'rgba(0, 0, 0, 0.035)');
+  grad.addColorStop(0.94, 'rgba(0, 0, 0, 0.006)');
   grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
   const tex = canvasTex(c, 4);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
   _contactShadowTex = tex;
   return tex;
 }
@@ -1885,7 +1894,7 @@ export function makeFeatheryLeafTexture() {
   // Fully transparent background
   ctx.clearRect(0, 0, 256, 256);
 
-  // Helper for drawing a tapered compound leaf branch
+  // Helper for drawing a tapered compound leaf branch with subtle center-to-tip tonal shading
   function drawCompoundRachis(startX, startY, endX, endY, leafletCount, leafletLen, leafletWidth) {
     const dx = endX - startX;
     const dy = endY - startY;
@@ -1896,12 +1905,22 @@ export function makeFeatheryLeafTexture() {
     ctx.translate(startX, startY);
     ctx.rotate(angle);
 
-    ctx.strokeStyle = '#cbe4b4';
-    ctx.lineWidth = 3.2;
+    // Tapered woody-green twig midrib (deeper base green -> softer sunlit tip)
+    const stemGrad = ctx.createLinearGradient(0, 0, len, 0);
+    stemGrad.addColorStop(0, '#7ea862');
+    stemGrad.addColorStop(0.45, '#a4cc88');
+    stemGrad.addColorStop(1, '#cfe7bc');
+    ctx.strokeStyle = stemGrad;
     ctx.lineCap = 'round';
+    ctx.lineWidth = 3.6;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.quadraticCurveTo(len * 0.5, 3, len, 0);
+    ctx.quadraticCurveTo(len * 0.45, 2.5, len * 0.65, 1.4);
+    ctx.stroke();
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(len * 0.6, 1.6);
+    ctx.quadraticCurveTo(len * 0.82, 0.8, len, 0);
     ctx.stroke();
 
     const pairCount = Math.floor(leafletCount / 2);
@@ -1914,6 +1933,14 @@ export function makeFeatheryLeafTexture() {
       const lLen = leafletLen * (0.65 + sizeFactor * 0.45);
       const lWid = leafletWidth * (0.65 + sizeFactor * 0.45);
 
+      // Subtle cluster self-shading: slightly deeper greens near stem base, lighter outer tips
+      const baseShade = Math.round(188 + t * 44);
+      const baseGreen = Math.round(218 + t * 30);
+      const baseBlue = Math.round(166 + t * 48);
+      const tipBright = Math.round(234 + t * 20);
+      const tipGreen = Math.round(245 + t * 10);
+      const tipBlue = Math.round(220 + t * 32);
+
       [-1, 1].forEach((side) => {
         ctx.save();
         ctx.translate(posX, posY);
@@ -1922,26 +1949,28 @@ export function makeFeatheryLeafTexture() {
 
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.bezierCurveTo(lLen * 0.35, -lWid * 0.6, lLen * 0.75, -lWid * 0.5, lLen, 0);
-        ctx.bezierCurveTo(lLen * 0.75, lWid * 0.5, lLen * 0.35, lWid * 0.6, 0, 0);
+        ctx.bezierCurveTo(lLen * 0.32, -lWid * 0.62, lLen * 0.72, -lWid * 0.48, lLen, 0);
+        ctx.bezierCurveTo(lLen * 0.72, lWid * 0.48, lLen * 0.32, lWid * 0.62, 0, 0);
         ctx.closePath();
 
         const grad = ctx.createLinearGradient(0, 0, lLen, 0);
-        grad.addColorStop(0, '#e2f4d8');
-        grad.addColorStop(0.5, '#ffffff');
-        grad.addColorStop(1, '#d0ecbe');
+        grad.addColorStop(0, `rgb(${baseShade}, ${baseGreen}, ${baseBlue})`);
+        grad.addColorStop(0.55, `rgb(${Math.min(255, tipBright + 8)}, ${Math.min(255, tipGreen + 6)}, ${Math.min(255, tipBlue + 10)})`);
+        grad.addColorStop(1, `rgb(${Math.max(198, baseShade + 18)}, ${Math.max(226, baseGreen + 12)}, ${Math.max(182, baseBlue + 16)})`);
         ctx.fillStyle = grad;
         ctx.fill();
 
-        ctx.strokeStyle = '#9fcc80';
+        // Crisp alpha-cutout edge outline
+        ctx.strokeStyle = t < 0.45 ? '#7fb05e' : '#96c676';
         ctx.lineWidth = 1.0;
         ctx.stroke();
 
+        // Sharp central leaflet midrib vein
         ctx.beginPath();
-        ctx.moveTo(2, 0);
-        ctx.lineTo(lLen * 0.85, 0);
-        ctx.strokeStyle = '#85b962';
-        ctx.lineWidth = 0.8;
+        ctx.moveTo(1.5, 0);
+        ctx.lineTo(lLen * 0.88, 0);
+        ctx.strokeStyle = t < 0.45 ? '#619344' : '#76aa55';
+        ctx.lineWidth = 0.95;
         ctx.stroke();
 
         ctx.restore();
@@ -1950,17 +1979,27 @@ export function makeFeatheryLeafTexture() {
 
     ctx.save();
     ctx.translate(len, 0);
-    const termLen = leafletLen * 0.85;
+    const termLen = leafletLen * 0.88;
     const termWid = leafletWidth * 0.75;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(termLen * 0.35, -termWid * 0.5, termLen * 0.75, -termWid * 0.4, termLen, 0);
-    ctx.bezierCurveTo(termLen * 0.75, termWid * 0.4, termLen * 0.35, termWid * 0.5, 0, 0);
+    ctx.bezierCurveTo(termLen * 0.34, -termWid * 0.52, termLen * 0.74, -termWid * 0.4, termLen, 0);
+    ctx.bezierCurveTo(termLen * 0.74, termWid * 0.4, termLen * 0.34, termWid * 0.52, 0, 0);
     ctx.closePath();
-    ctx.fillStyle = '#f0fbe8';
+    const termGrad = ctx.createLinearGradient(0, 0, termLen, 0);
+    termGrad.addColorStop(0, '#d8f0c8');
+    termGrad.addColorStop(0.55, '#f6fcf0');
+    termGrad.addColorStop(1, '#e6f6da');
+    ctx.fillStyle = termGrad;
     ctx.fill();
-    ctx.strokeStyle = '#85b962';
-    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = '#8ec06b';
+    ctx.lineWidth = 0.95;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(1.5, 0);
+    ctx.lineTo(termLen * 0.86, 0);
+    ctx.strokeStyle = '#6ea24d';
+    ctx.lineWidth = 0.85;
     ctx.stroke();
     ctx.restore();
 

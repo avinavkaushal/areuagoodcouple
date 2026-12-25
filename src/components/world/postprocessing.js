@@ -31,14 +31,14 @@ export function setupPostprocessing(ctx) {
   };
   composer.addPass(renderPass);
 
-  // 2. Unreal Bloom Pass (strength: dynamic or 0.28, radius: 0.45, threshold: 0.95)
+  // 2. Unreal Bloom Pass (strength: dynamic or 0.28, radius: 0.48, threshold: 0.96)
   // Rendered at half resolution at all levels for thermal efficiency
   const initialStrength = ctx.bloom?.baseStrength ?? 0.28;
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.max(1, Math.round(width / 2)), Math.max(1, Math.round(height / 2))),
     initialStrength,
-    0.45,
-    0.95
+    0.48,
+    0.96
   );
   composer.addPass(bloomPass);
   ctx.bloomPass = bloomPass;
@@ -69,16 +69,23 @@ export function setupPostprocessing(ctx) {
 
         float lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
 
-        // Subtle warm shadow lift (about 0.04)
-        float shadowWeight = (1.0 - smoothstep(0.0, 0.35, lum)) * 0.04;
-        vec3 warmShadow = vec3(1.04, 1.01, 0.97);
+        // Subtle filmic warm-shadow lift (keeps dusk/night crevices readable without muddiness)
+        float shadowWeight = (1.0 - smoothstep(0.0, 0.34, lum)) * 0.045;
+        vec3 warmShadow = vec3(1.045, 1.012, 0.968);
         color = mix(color, color * warmShadow, shadowWeight);
 
-        // Subtle cool grey-blue/teal tint (max 0.06) applied only to dark mid-tones / cool areas
-        // Neutral dark grey-blue wet asphalt, never green
-        float midWeight = smoothstep(0.08, 0.25, lum) * (1.0 - smoothstep(0.35, 0.65, lum)) * 0.06;
-        vec3 coolMid = vec3(0.97, 1.005, 1.04);
+        // Subtle cool grey-blue midtone balance (neutral wet asphalt & dusky slate, never green)
+        float midWeight = smoothstep(0.08, 0.26, lum) * (1.0 - smoothstep(0.36, 0.68, lum)) * 0.065;
+        vec3 coolMid = vec3(0.968, 1.004, 1.044);
         color = mix(color, color * coolMid, midWeight);
+
+        // Gentle highlight roll-off above 0.95 so backlit signs stay crisp without clipping flat white
+        float hiPeak = max(color.r, max(color.g, color.b));
+        if (hiPeak > 0.95) {
+          float excess = hiPeak - 0.95;
+          float rolled = 0.95 + excess / (1.0 + excess * 0.45);
+          color *= rolled / hiPeak;
+        }
 
         gl_FragColor = vec4(color, 1.0);
       }

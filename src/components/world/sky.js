@@ -122,7 +122,7 @@ export function setupSky(ctx) {
         float horizonFade = smoothstep(0.04, 0.28, normPos.y);
         // Fade out immediately around the moon's bright corona
         float cosAngle = dot(normPos, normalize(uMoonDir));
-        float coronaFade = smoothstep(0.985, 0.940, cosAngle);
+        float coronaFade = 1.0 - smoothstep(0.940, 0.985, cosAngle);
         vAlpha = uOpacity * twinkle * horizonFade * coronaFade;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_PointSize = (vAlpha > 0.001) ? aSize * (350.0 / -mvPosition.z) : 0.0;
@@ -525,6 +525,7 @@ export function setupSky(ctx) {
   // 6. TIME OF DAY SYSTEM
   // ==========================================
   const sunVec = new THREE.Vector3();
+  const moonDirVec = new THREE.Vector3();
 
   function getNightFactor(hour) {
     const h = ((hour % 24) + 24) % 24;
@@ -543,20 +544,24 @@ export function setupSky(ctx) {
     return 0.5 - ((h - 6.2) / (12.0 - 6.2)) * 0.5;
   }
 
-  function setTimeOfDay(hour) {
+  function setTimeOfDay(rawHour) {
+    const mod = (Number(rawHour) || 0) % 24;
+    const hour = mod < 0 ? mod + 24 : mod;
     ctx.requestShadowUpdate?.();
-    // Hour in [0..24]
-    // Map hour to sun elevation: 12h = 65deg, 18.2h = 2.8deg, 19.5h = -6deg, 0h = -65deg
+    // Hour normalized to [0..24)
+    // Continuous elevation curve across 6h, 18h, 20h, and midnight:
+    // 6h = +4deg, 12h = 65deg, 18h = +4deg, 18.2h = +2.8deg, 20h = -8deg
     let elevation;
     if (hour >= 6 && hour <= 18) {
-      // Day progression
-      elevation = Math.sin(((hour - 6) / 12) * Math.PI) * 65;
+      // Day progression (4deg -> 65deg -> 4deg)
+      elevation = 4 + Math.sin(((hour - 6) / 12) * Math.PI) * 61;
     } else if (hour > 18 && hour < 20) {
-      // Sunset to dusk transition
+      // Sunset to dusk transition (4deg -> -8deg)
       elevation = 4 - ((hour - 18) / 2) * 12;
     } else {
-      // Night
-      elevation = -8 - Math.sin(((hour < 6 ? hour + 4 : hour - 20) / 10) * Math.PI) * 45;
+      // Night (-8deg at 20h dipping under horizon to +4deg at 6h)
+      const nightT = (hour < 6 ? hour + 4 : hour - 20) / 10;
+      elevation = -8 + 12 * nightT - Math.sin(nightT * Math.PI) * 45;
     }
 
     const isDawn = (hour >= 5.5 && hour < 7.5);
@@ -717,36 +722,46 @@ export function setupSky(ctx) {
     moonShaderMat.uniforms.uOpacity.value = isNight ? 1.0 : (isDusk ? nightFactor : 0.0);
     moonCoronaMat.opacity = isNight ? 0.85 : (isDusk ? 0.85 * nightFactor : 0.0);
 
-    // Light direction for moon 3D phase shading: directional sun vector relative to moon
+    // Light direction for moon 3D phase shading: 24h-periodic angle so it does not snap at midnight
+    const moonPhaseAngle = ((hour - 12) / 24) * Math.PI * 2;
     moonShaderMat.uniforms.uLightDir.value.set(
-      Math.cos(azimuth * (Math.PI / 180)),
+      Math.cos(moonPhaseAngle),
       0.35,
-      Math.sin(azimuth * (Math.PI / 180))
+      Math.sin(moonPhaseAngle)
     ).normalize();
 
     // Sun / Moon DirectionalLight sync (calibrated, glare-free illuminance)
     if (ctx.sunLight) {
+      const targetPos = ctx.sunLight.target?.position;
+      const setLightDir = (dir) => {
+        if (targetPos) {
+          ctx.sunLight.position.copy(targetPos).addScaledVector(dir, 45);
+        } else {
+          ctx.sunLight.position.copy(dir).multiplyScalar(45);
+        }
+      };
       if (isDawn) {
-        ctx.sunLight.position.copy(sunVec.clone().multiplyScalar(45));
+        setLightDir(sunVec);
         ctx.sunLight.color.set(0xfff0ea); // pale cool blush gold
         ctx.sunLight.intensity = 1.05;
       } else if (isDay) {
-        ctx.sunLight.position.copy(sunVec.clone().multiplyScalar(45));
+        setLightDir(sunVec);
         ctx.sunLight.color.set(0xfff4e0);
         ctx.sunLight.intensity = 1.30;
       } else if (isDusk) {
-        ctx.sunLight.position.copy(sunVec.clone().multiplyScalar(45));
+        setLightDir(sunVec);
         ctx.sunLight.color.set(0xff8c42);
         // Boosted baseline (+0.35 vs old +0.18) so dusk is pleasantly lit and less dark
         ctx.sunLight.intensity = Math.max(0.40, (elevation + 3) * 0.08 + 0.35);
       } else {
         // Night: Align primary night DirectionalLight position with 3D moon vector
-        const moonDir = moonGroup.position.clone().normalize();
-        ctx.sunLight.position.copy(moonDir.multiplyScalar(45));
+        moonDirVec.copy(moonGroup.position).normalize();
+        setLightDir(moonDirVec);
         ctx.sunLight.color.set(0x8ab4f8); // cool silvery-blue tint (#8ab4f8)
         ctx.sunLight.intensity = 0.40;    // low-to-moderate intensity (0.3 to 0.5)
         ctx.sunLight.shadow.radius = 2.5; // soft shadow edges
       }
+      ctx.updateShadowFrustum?.(true);
     }
 
     // Ambient HemiLight sync (balanced, glare-free depth)
@@ -899,6 +914,8 @@ export function setupSky(ctx) {
     scene.remove(moonGroup);
     scene.remove(starField);
     scene.remove(sunHalo);
+    scene.remove(cloudGroup);
+    scene.remove(sky);
     scene.remove(hazeMesh);
   });
 

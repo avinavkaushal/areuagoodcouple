@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeStaticByMaterial } from './merge.js';
+import { derivePbrMapsFromTexture, makeFabricWeaveMaps } from './pbrTextures.js';
 import {
   makeWoodNoiseTexture,
   makeContactShadowTexture,
@@ -33,7 +34,7 @@ import {
   buildCloche,
   buildPlanter,
   buildStoolGeometries,
-  rod
+  resetShopPropsCache
 } from './shopProps.js';
 
 export { createCookieBiscuit, createTribalPaperCup };
@@ -184,12 +185,14 @@ export function setupShop(ctx) {
   // ================================================================== FACADE (stepped fascia + crest + round sign)
   const signMat = (map) => emissive(0xffffff, 0xffffff, LOOK.emissive.sign, { map, emissiveMap: map, roughness: 0.4 });
   const fasciaBody = mat(0x1b4a8f, { roughness: 0.5 });
-  // left panel (Kannada) — taller
+  // left panel (Kannada) — taller, with crisp steel casing trim
   box(3.2, 1.4, 0.2, fasciaBody, -2.1, 3.8, 2.58, SOLID);
-  plane(3.2, 1.4, signMat(T.signL), -2.1, 3.8, 2.687);
-  // right panel (English) — shorter
+  box(3.26, 1.46, 0.04, steel, -2.1, 3.8, 2.665, SOLID);
+  plane(3.2, 1.4, signMat(T.signL), -2.1, 3.8, 2.689);
+  // right panel (English) — shorter, with crisp steel casing trim
   box(2.8, 1.15, 0.2, fasciaBody, 2.3, 3.675, 2.58, SOLID);
-  plane(2.8, 1.15, signMat(T.signR), 2.3, 3.675, 2.687);
+  box(2.86, 1.21, 0.04, steel, 2.3, 3.675, 2.665, SOLID);
+  plane(2.8, 1.15, signMat(T.signR), 2.3, 3.675, 2.689);
   // jaguar crest — notched, raised
   const crestShape = new THREE.Shape();
   TX.CREST_OUTLINE.forEach(([x, y], i) => (i ? crestShape.lineTo(x, y) : crestShape.moveTo(x, y)));
@@ -254,8 +257,21 @@ export function setupShop(ctx) {
   const topGeo = geo('awnTop', () => new THREE.BoxGeometry(sw * 1.004, 0.05, 0.9));
   const valL = geo('awnValL', () => makeValance(0));
   const valR = geo('awnValR', () => makeValance(1));
-  const awnBlue = mat(0x23409f, { roughness: 0.6, side: THREE.DoubleSide });
-  const awnWhite = mat(0xf4f4f1, { roughness: 0.6, side: THREE.DoubleSide });
+  const fabricMaps = makeFabricWeaveMaps({ size: 256, repeat: [10, 3], strength: 1.5 });
+  const awnBlue = mat(0x23409f, {
+    roughness: 0.85,
+    normalMap: fabricMaps.normalMap || null,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: fabricMaps.roughnessMap || null,
+    side: THREE.DoubleSide
+  });
+  const awnWhite = mat(0xf4f4f1, {
+    roughness: 0.85,
+    normalMap: fabricMaps.normalMap || null,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: fabricMaps.roughnessMap || null,
+    side: THREE.DoubleSide
+  });
   const inst = (g, m, parity, cast) => {
     const im = new THREE.InstancedMesh(g, m, NS / 2);
     const mtx = new THREE.Matrix4();
@@ -324,8 +340,8 @@ export function setupShop(ctx) {
   });
   // chalkboard, QR stand, menu, card machine, board, tray + cups
   box(0.4, 0.46, 0.025, woodDark, -2.62, FRONT_TOP_Y + 0.23, 2.07, { ...SP, rot: [0, 0.18, 0] });
-  box(0.36, 0.42, 0.03, mat(0xffffff, { map: makeMiniChalkboardTexture() }), -2.62, FRONT_TOP_Y + 0.23, 2.087, { ...SP, rot: [0, 0.18, 0] });
-  box(0.18, 0.26, 0.02, mat(0xffffff, { map: makeQRStandTexture() }), -1.58, FRONT_TOP_Y + 0.13, 2.22, { ...SP, rot: [-0.15, 0, 0] });
+  box(0.36, 0.42, 0.03, mat(0xffffff, { map: own(makeMiniChalkboardTexture()) }), -2.62, FRONT_TOP_Y + 0.23, 2.087, { ...SP, rot: [0, 0.18, 0] });
+  box(0.18, 0.26, 0.02, mat(0xffffff, { map: own(makeQRStandTexture()) }), -1.58, FRONT_TOP_Y + 0.13, 2.22, { ...SP, rot: [-0.15, 0, 0] });
   box(0.28, 0.005, 0.34, mat(0xe2e8f0, { roughness: 0.4 }), -1.58, FRONT_TOP_Y + 0.003, 2.26, SP);
   const posBlue = mat(0x0b8ee0, { roughness: 0.3 });
   const posG = new THREE.Group();
@@ -421,7 +437,7 @@ export function setupShop(ctx) {
   box(0.02, 0.95, 0.02, black, 0.12, 2.7, 2.38);
   box(0.02, 0.95, 0.02, black, 0.72, 2.7, 2.38);
 
-  const menuTex = makeFiveMenuScreensTexture(); // owned by textures.js
+  const menuTex = own(makeFiveMenuScreensTexture());
   box(3.55, 1.0, 0.04, black, -0.98, 2.22, -2.39);
   plane(3.45, 0.92, emissive(0xffffff, 0xffffff, LOOK.emissive.board, { map: menuTex, emissiveMap: menuTex, roughness: 0.35 }), -0.98, 2.22, -2.366);
 
@@ -501,8 +517,23 @@ export function setupShop(ctx) {
   const BX = 3.12;
   const BZ = 0.15;
   const BL = 3.4;
-  const bcBase = box(0.56, 0.08, BL, cream, BX, 0.74, BZ, { ...SOLID, collider: true });
-  const beanMat = mat(0xffffff, { map: T.beans, bumpMap: T.beans, bumpScale: 2, roughness: 0.55 });
+  box(0.56, 0.08, BL, cream, BX, 0.74, BZ, { ...SOLID, collider: true });
+  const beanPbr = derivePbrMapsFromTexture('shopBeans', T.beans, {
+    normalStrength: 2.0,
+    roughMin: 0.36,
+    roughMax: 0.78,
+    maxSize: 512,
+    renderer: ctx.renderer
+  });
+  const beanMat = mat(0xffffff, {
+    map: T.beans,
+    normalMap: beanPbr.normalMap || null,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: beanPbr.roughnessMap || null,
+    bumpMap: beanPbr.normalMap ? null : T.beans,
+    bumpScale: 0.04,
+    roughness: 0.55
+  });
   mk(scaleUV(new THREE.BoxGeometry(0.5, 0.06, BL - 0.06), 0.5 / 0.5, (BL - 0.06) / 0.5), beanMat, BX, 0.81, BZ, { recv: true });
   box(0.03, 0.105, BL, cream, BX - 0.265, 0.8325, BZ, SOLID);
   box(0.03, 0.105, BL, cream, BX + 0.265, 0.8325, BZ, SOLID);
@@ -515,7 +546,7 @@ export function setupShop(ctx) {
   blob(0.68, 3.55, BX, BZ);
 
   // short ledge in the back corner
-  const ledge = box(1.4, 0.08, 0.46, cream, 2.15, 0.84, -2.18, { ...SOLID, collider: true });
+  box(1.4, 0.08, 0.46, cream, 2.15, 0.84, -2.18, { ...SOLID, collider: true });
   plane(1.4, 0.06, decal(T.bandTri), 2.15, 0.84, -1.944);
 
   // patterned wall shelves with products
@@ -600,7 +631,7 @@ export function setupShop(ctx) {
     [1.95, -1.0],
     [2.35, 1.25]
   ];
-  ctx.planterLightPositions = planterSpots.map(([px, pz]) => [px, 2.62, pz]);
+  ctx.planterLightPositions = planterSpots.map(([px, pz]) => [px, 2.62, pz + SHOP_Z]);
   planterSpots.forEach(([px, pz]) => {
     const pl = buildPlanter(kit, rng, 0.4);
     pl.name = 'planter';
@@ -699,7 +730,7 @@ export function setupShop(ctx) {
   // Opening: counter flap lifts first, then the swing door opens. Closing: door first, then flap.
   const topSpring = createSpring({ k: 15, zeta: 0.88, min: 0, max: Math.PI * 0.55, bounce: 0.15 });
   const sideSpring = createSpring({ k: 14, zeta: 0.86, min: 0, max: Math.PI * 0.52, bounce: 0.12 });
-  ctx.addUpdater?.(function shopGateFlap(dt) {
+  const shopGateFlap = function shopGateFlap(dt) {
     const d = Math.min(dt, 0.05);
     const open = !!ctx.isGateOpen;
     const targetSide = open && topSpring.value >= Math.PI * 0.35 ? Math.PI * 0.5 : 0;
@@ -708,14 +739,16 @@ export function setupShop(ctx) {
     topSpring.step(targetTop, d);
     topFlapPivot.rotation.x = topSpring.value;
     sideFlapPivot.rotation.y = sideSpring.value;
-  }, 'shopGateFlap');
+  };
+  ctx.addUpdater?.(shopGateFlap, 'shopGateFlap');
 
   // ================================================================== DISTANCE CULLING (4 Hz, hysteresis)
   let lastDistCheck = 0;
   const shopCenter = new THREE.Vector3(0, 1.5, SHOP_Z);
-  ctx.addUpdater?.(function shopDistanceCulling(dt, t) {
+  const shopDistanceCulling = function shopDistanceCulling(dt, t) {
     if (t - lastDistCheck < 0.25) return;
     lastDistCheck = t;
+    if (!ctx.camera) return;
     const dist = ctx.camera.position.distanceTo(shopCenter);
     if (smallProps.visible && dist > 30) {
       smallProps.visible = false;
@@ -724,7 +757,8 @@ export function setupShop(ctx) {
       smallProps.visible = true;
       jengaGroup.visible = true;
     }
-  }, 'shopDistanceCulling');
+  };
+  ctx.addUpdater?.(shopDistanceCulling, 'shopDistanceCulling');
 
   // ================================================================== ANCHORS (unchanged contract)
   ctx.shopCenter = shopCenter;
@@ -744,6 +778,7 @@ export function setupShop(ctx) {
     const buckets = new Map();
     group.traverse((o) => {
       if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material)) return;
+      if (!o.visible || (o.children && o.children.length > 0)) return;
       const m = o.material;
       if (!m.isMeshStandardMaterial || m.map || m.bumpMap || m.emissiveMap || m.envMap || m.transparent || m.polygonOffset || m.vertexColors) return;
       if (m.emissiveIntensity > 0 && m.emissive.getHex() !== 0) return;
@@ -791,10 +826,23 @@ export function setupShop(ctx) {
       mesh.castShadow = b.cast;
       mesh.receiveShadow = b.recv;
       group.add(mesh);
+      const geosToDispose = new Set();
       b.list.forEach((o) => {
         o.parent?.remove(o);
-        o.geometry.dispose();
+        if (!o.userData?.sharedGeo && o.geometry) {
+          geosToDispose.add(o.geometry);
+        }
       });
+      if (geosToDispose.size > 0) {
+        const searchRoot = ctx?.scene || group;
+        const liveGeos = new Set();
+        searchRoot.traverse((obj) => {
+          if (obj.geometry) liveGeos.add(obj.geometry);
+        });
+        geosToDispose.forEach((g) => {
+          if (!liveGeos.has(g)) g.dispose();
+        });
+      }
       ctx.addDisposer?.(() => merged.dispose());
     });
   }
@@ -848,7 +896,14 @@ export function setupShop(ctx) {
   });
 
   ctx.addDisposer?.(() => {
+    if (ctx.updaters) {
+      for (const fn of [shopGateFlap, shopDistanceCulling]) {
+        const uIdx = ctx.updaters.indexOf(fn);
+        if (uIdx >= 0) ctx.updaters.splice(uIdx, 1);
+      }
+    }
     kit.dispose();
+    resetShopPropsCache();
   });
 
   return {

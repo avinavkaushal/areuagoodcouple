@@ -23,12 +23,14 @@ export function setupQuality(ctx) {
           savedLevel = parsed;
         }
       }
-    } catch {}
+    } catch {
+      /* localStorage unavailable */
+    }
   }
 
   // URL overrides: ?q= disables Auto mode, ?auto=1 or ?auto=true enables Auto mode
   const isForced = forcedLevel !== null;
-  if (typeof window !== 'undefined' && window.location?.search) {
+  if (!isForced && typeof window !== 'undefined' && window.location?.search) {
     if (window.location.search.includes('auto=1') || window.location.search.includes('auto=true')) {
       isAuto = true;
     }
@@ -42,7 +44,6 @@ export function setupQuality(ctx) {
   }
 
   let currentLevel = startLevel;
-  const maxAllowedLevel = 3;
 
   // Eco mode initialization (memory only, URL ?eco overrides)
   const isEcoUrl = typeof window !== 'undefined' && window.location && window.location.search && window.location.search.includes('eco');
@@ -75,6 +76,36 @@ export function setupQuality(ctx) {
   ctx.addDisposer?.(() => {
     if (autoEcoTimer) clearTimeout(autoEcoTimer);
   });
+
+  function resizeComposer(w, h, computedDpr) {
+    const composer = ctx.composer;
+    if (!composer) return;
+    const hasSize = typeof composer._width === 'number' && typeof composer._height === 'number';
+    if (!hasSize) {
+      composer.setPixelRatio?.(computedDpr);
+      return;
+    }
+    if (composer._width === w && composer._height === h) {
+      if (composer._pixelRatio !== computedDpr) {
+        composer.setPixelRatio(computedDpr);
+      }
+      return;
+    }
+    composer._pixelRatio = computedDpr;
+    composer.setSize(w, h);
+  }
+
+  function resizeBloom(w, h, bloomScale) {
+    if (!ctx.bloomPass) return;
+    const bloomW = Math.max(1, Math.round(w * bloomScale));
+    const bloomH = Math.max(1, Math.round(h * bloomScale));
+    if (ctx.bloomPass.resolution) {
+      ctx.bloomPass.resolution.set(bloomW, bloomH);
+    }
+    if (typeof ctx.bloomPass.setSize === 'function') {
+      ctx.bloomPass.setSize(bloomW, bloomH);
+    }
+  }
 
   function applyLevel(level) {
     currentLevel = Math.max(0, Math.min(3, level));
@@ -129,28 +160,18 @@ export function setupQuality(ctx) {
       `[Pixel Budget] Level ${currentLevel}${ctx.isEcoMode ? ' (Eco)' : ''}: ${w}x${h}, DPR ${computedDpr.toFixed(3)}, Pixels: ${(totalPixels / 1e6).toFixed(2)}M / ${(pixelBudget / 1e6).toFixed(1)}M`
     );
 
-    // 2. Composer toggling & sizing
+    // 2. Composer toggling & sizing (avoid double reallocation since setPixelRatio calls setSize)
     if (currentLevel === 0) {
       ctx.useComposer = false;
     } else {
       ctx.useComposer = true;
-      if (ctx.composer) {
-        ctx.composer.setPixelRatio(computedDpr);
-        ctx.composer.setSize(w, h);
-      }
+      resizeComposer(w, h, computedDpr);
     }
 
     // 3. Bloom Pass resolution: half resolution at Level 2/3, quarter resolution at Level 1
     if (ctx.bloomPass) {
       const bloomScale = currentLevel >= 2 ? 0.5 : 0.25;
-      const bloomW = Math.max(1, Math.round(w * bloomScale));
-      const bloomH = Math.max(1, Math.round(h * bloomScale));
-      if (ctx.bloomPass.resolution) {
-        ctx.bloomPass.resolution.set(bloomW, bloomH);
-      }
-      if (typeof ctx.bloomPass.setSize === 'function') {
-        ctx.bloomPass.setSize(bloomW, bloomH);
-      }
+      resizeBloom(w, h, bloomScale);
       // In Eco mode, bloom is turned off
       ctx.bloomPass.enabled = !ctx.isEcoMode;
     }
@@ -239,23 +260,15 @@ export function setupQuality(ctx) {
     const dprCap = governorTier === 0 ? 1.5 : (governorTier === 1 ? 1.25 : 1.0);
     const computedDpr = Math.max(1.0, Math.min(devicePr, dprCap));
     renderer.setPixelRatio(computedDpr);
-    if (ctx.composer) {
-      ctx.composer.setPixelRatio(computedDpr);
-      ctx.composer.setSize(w, h);
-    }
+    resizeComposer(w, h, computedDpr);
 
     // 2. Bloom resolution:
-    if (ctx.bloomPass) {
-      const bloomScale = governorTier === 0 ? 0.5 : (governorTier === 1 ? 0.35 : 0.25);
-      const bloomW = Math.max(1, Math.round(w * bloomScale));
-      const bloomH = Math.max(1, Math.round(h * bloomScale));
-      if (ctx.bloomPass.resolution) ctx.bloomPass.resolution.set(bloomW, bloomH);
-      if (typeof ctx.bloomPass.setSize === 'function') ctx.bloomPass.setSize(bloomW, bloomH);
-    }
+    const bloomScale = governorTier === 0 ? 0.5 : (governorTier === 1 ? 0.35 : 0.25);
+    resizeBloom(w, h, bloomScale);
 
-    // 3. FPS cap:
+    // 3. FPS cap (null clears override so Eco / idle 30 fps caps remain active):
     if (ctx.pacing?.setTargetFps) {
-      const targetFps = governorTier === 0 ? 60 : (governorTier === 1 ? 45 : 30);
+      const targetFps = governorTier === 0 ? null : (governorTier === 1 ? 45 : 30);
       ctx.pacing.setTargetFps(targetFps);
     }
 
@@ -263,11 +276,13 @@ export function setupQuality(ctx) {
   }
 
   function updateGovernorState() {
+    const effectiveAuto = isAuto && !isForced;
+    ctx.isAutoQuality = effectiveAuto;
     ctx.thermalGovernorState = {
       level: currentLevel,
       throttleTier: governorTier,
-      mode: isAuto ? 'Auto' : (governorReason.includes('Safe mode') ? 'Safe Mode' : 'Manual'),
-      isAuto,
+      mode: effectiveAuto ? 'Auto' : (governorReason.includes('Safe mode') ? 'Safe Mode' : 'Manual'),
+      isAuto: effectiveAuto,
       inSafeMode: governorReason.includes('Safe mode'),
       reason: governorReason,
       pressure: currentPressureState,
@@ -280,7 +295,7 @@ export function setupQuality(ctx) {
   function applySafeMode(tier) {
     if (tier === 0) {
       applyLevel(currentLevel);
-      if (ctx.pacing?.setTargetFps) ctx.pacing.setTargetFps(60);
+      if (ctx.pacing?.setTargetFps) ctx.pacing.setTargetFps(null);
       return;
     }
     const w = (ctx.root && ctx.root.clientWidth) || (typeof window !== 'undefined' ? window.innerWidth : 1920);
@@ -291,10 +306,9 @@ export function setupQuality(ctx) {
     const dprCap = tier === 1 ? 1.25 : 1.0;
     const computedDpr = Math.max(1.0, Math.min(devicePr, dprCap));
     renderer.setPixelRatio(computedDpr);
-    if (ctx.composer) {
-      ctx.composer.setPixelRatio(computedDpr);
-      ctx.composer.setSize(w, h);
-    }
+    resizeComposer(w, h, computedDpr);
+    // Restore reduced bloomPass resolution after composer resize (setSize resets passes to full HiDPI)
+    resizeBloom(w, h, currentLevel >= 2 ? 0.5 : 0.25);
 
     // 2. FPS cap: 45 for serious, 30 for critical
     if (ctx.pacing?.setTargetFps) {
@@ -347,8 +361,22 @@ export function setupQuality(ctx) {
           handlePressureChange(last.state);
         }
       });
-      pressureObserver.observe('cpu');
-      hasPressureObserver = true;
+      const observePromise = pressureObserver.observe('cpu');
+      if (observePromise && typeof observePromise.then === 'function') {
+        observePromise
+          .then(() => {
+            if (!pressureObserver) return;
+            hasPressureObserver = true;
+            updateGovernorState();
+          })
+          .catch(() => {
+            hasPressureObserver = false;
+            pressureObserver = null;
+            updateGovernorState();
+          });
+      } else {
+        hasPressureObserver = true;
+      }
     } catch {
       hasPressureObserver = false;
       pressureObserver = null;
@@ -357,7 +385,11 @@ export function setupQuality(ctx) {
 
   ctx.addDisposer?.(() => {
     if (pressureObserver) {
-      try { pressureObserver.disconnect(); } catch {}
+      try {
+        pressureObserver.disconnect();
+      } catch {
+        /* observer disconnect failed */
+      }
       pressureObserver = null;
     }
   });
@@ -447,10 +479,14 @@ export function setupQuality(ctx) {
 
   // Manual & Auto Controls API
   ctx.setAutoQuality = (enable) => {
-    isAuto = Boolean(enable);
+    isAuto = Boolean(enable) && !isForced;
     ctx.isAutoQuality = isAuto;
     if (typeof localStorage !== 'undefined') {
-      try { localStorage.setItem('tb_quality_auto', String(isAuto)); } catch {}
+      try {
+        localStorage.setItem('tb_quality_auto', String(isAuto));
+      } catch {
+        /* localStorage unavailable */
+      }
     }
     governorReason = isAuto ? 'Normal' : 'Manual override';
     if (!isAuto) {
@@ -471,14 +507,16 @@ export function setupQuality(ctx) {
       try {
         localStorage.setItem('tb_quality_auto', 'false');
         localStorage.setItem('tb_quality_level', String(level));
-      } catch {}
+      } catch {
+        /* localStorage unavailable */
+      }
     }
     governorReason = 'Manual override';
     updateGovernorState();
   };
 
   ctx.__simulatePressure = handlePressureChange;
-  ctx.isAutoQuality = isAuto;
+  ctx.isAutoQuality = isAuto && !isForced;
   updateGovernorState();
 
   return {
@@ -486,6 +524,6 @@ export function setupQuality(ctx) {
     getCurrentLevel: () => currentLevel,
     setAutoQuality: ctx.setAutoQuality,
     setManualQualityLevel: ctx.setManualQualityLevel,
-    isAuto: () => isAuto
+    isAuto: () => isAuto && !isForced
   };
 }

@@ -117,8 +117,8 @@ export function runSceneAudit(ctx) {
     return { inside, outside };
   }
 
-  // Presets: Default preset and City Street & Avenue preset
-  const defaultFrustum = countFrustum([0.5, 2.5, 9.5], [0.3, 1.35, 0.3]);
+  // Presets: Default preset (SHOP_Z = -2.25) and City Street & Avenue preset
+  const defaultFrustum = countFrustum([0.5, 2.5, 7.25], [0.3, 1.35, -1.95]);
   const cityFrustum = countFrustum([0.8, 3.8, 11.2], [-35.0, 4.2, 14.5]);
 
   console.log('=== SCENE AUDIT RESULTS (?audit) ===');

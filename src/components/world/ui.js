@@ -764,6 +764,19 @@ export function setupUI(ctx) {
   let currentPresetLabel = camPresets[0].label;
 
   function goToPreset(preset) {
+    const walkMode = ctx.player?.getMode?.();
+    const isWalk =
+      ctx.mode === 'walk' ||
+      ctx.mode === 'tween_to_walk' ||
+      walkMode === 'walk' ||
+      walkMode === 'tween_to_walk';
+    if (isWalk) {
+      if (ctx.player && typeof ctx.player.startOrbitMode === 'function') {
+        ctx.player.startOrbitMode();
+      }
+      return;
+    }
+
     currentPresetLabel = preset.label;
     const menuLabel = menuTrigger.querySelector('.hud-menu-label');
     if (menuLabel) menuLabel.textContent = preset.label;
@@ -796,6 +809,8 @@ export function setupUI(ctx) {
         return;
       }
       ctx.freecam.exit({ settle: false });
+    } else if (ctx.mode === 'settling_to_orbit' || ctx.mode === 'leveling_for_preset') {
+      ctx.freecam?.exit?.({ settle: false });
     }
 
     startTween();
@@ -1100,7 +1115,8 @@ export function setupUI(ctx) {
   }
 
   // Contextual Candidate Calculation:
-  // In walk and orbit modes: horizontal distance (player eye height does not break proximity)
+  // In walk mode: horizontal distance (player eye height does not break proximity)
+  // In orbit mode: horizontal distance within standing height (prevents far overhead triggering)
   // In fly mode: full 3D Euclidean distance from camera position (altitude breaks proximity)
   function getContextualCandidate(pos, isWalking, isFlying) {
     if (!pos) return null;
@@ -1116,6 +1132,9 @@ export function setupUI(ctx) {
           pos.y - targetPos.y,
           pos.z - targetPos.z
         );
+      }
+      if (!isWalking && Math.abs(pos.y - targetPos.y) > 3.5) {
+        return Infinity;
       }
       return Math.hypot(pos.x - targetPos.x, pos.z - targetPos.z);
     };
@@ -1166,6 +1185,7 @@ export function setupUI(ctx) {
   };
 
   const onKeyDown = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)) {
       return;
     }
@@ -1279,8 +1299,10 @@ export function setupUI(ctx) {
         camera.position.y = Math.min(camera.position.y, 12.0);
         controls.target.copy(endTarget);
         transitioning = false;
-        controls.enabled = true;
-        controls.update();
+        if (ctx.mode === 'orbit') {
+          controls.enabled = true;
+          controls.update();
+        }
         ctx.updateShadowFrustum?.(true);
         const dist = camera.position.distanceTo(controls.target);
         console.log(
@@ -1528,6 +1550,9 @@ export function setupUI(ctx) {
 
   // Full disposer
   ctx.addDisposer(() => {
+    if (typeof window !== 'undefined' && window.__getPerfReport) {
+      delete window.__getPerfReport;
+    }
     if (toastTimer) clearTimeout(toastTimer);
     controls?.removeEventListener?.('start', onControlsStart);
     document.removeEventListener('click', onDocClick);

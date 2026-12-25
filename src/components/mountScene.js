@@ -29,7 +29,18 @@ export function mountScene(root, startScene, { onLoaded, onError, ...sceneOption
       } else {
         dispose = cleanup;
         if (typeof onLoaded === 'function') {
-          onLoaded();
+          try {
+            onLoaded();
+          } catch (cbErr) {
+            console.error('Error in onLoaded callback:', cbErr);
+            if (!cancelled && typeof onError === 'function') {
+              onError(cbErr);
+            }
+            if (dispose) {
+              try { dispose(); } catch (e) { console.warn('Error disposing after onLoaded failure:', e); }
+              dispose = null;
+            }
+          }
         }
       }
     } catch (err) {

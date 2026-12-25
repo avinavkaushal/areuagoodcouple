@@ -684,7 +684,9 @@ export function makeCrestTexture() {
 
 export function makeRoundSignTexture() {
   const S = 512;
-  const [c, g] = cv(S, S);
+  // Supersample to 1024x1024 for razor-sharp hanging sign lettering close up
+  const [c, g] = cv(S * 2, S * 2);
+  g.scale(2, 2);
   g.fillStyle = '#f4f4f1';
   g.beginPath();
   g.arc(S / 2, S / 2, S / 2, 0, TAU);
@@ -698,25 +700,26 @@ export function makeRoundSignTexture() {
   g.arc(S / 2, S / 2, S / 2 - 108, 0, TAU);
   g.stroke();
   // ring text
-  const ring = (text, start, end, r, size) => {
+  const ring = (text, start, end, r, size, bottom = false) => {
     g.save();
     g.translate(S / 2, S / 2);
     g.fillStyle = '#1b4687';
     g.font = `bold ${size}px ${LATIN}`;
     g.textAlign = 'center';
+    g.textBaseline = 'middle';
     const n = text.length;
     for (let i = 0; i < n; i++) {
       const a = start + ((end - start) * (i + 0.5)) / n;
       g.save();
       g.rotate(a);
-      g.translate(0, -r);
+      g.translate(0, bottom ? r : -r);
       g.fillText(text[i], 0, 0);
       g.restore();
     }
     g.restore();
   };
-  ring('COFFEE ON THE GO', -Math.PI * 0.82, Math.PI * 0.12 - Math.PI * 0.0, 196, 36);
-  ring('NEW BEL ROAD', Math.PI * 1.1, Math.PI * 0.18 + Math.PI, 214, 34);
+  ring('COFFEE ON THE GO', -Math.PI * 0.36, Math.PI * 0.36, 198, 34, false);
+  ring('NEW BEL ROAD', Math.PI * 0.30, -Math.PI * 0.30, 198, 32, true);
   drawLogo(g, S / 2, S / 2 - 22, 78);
   g.fillStyle = '#1b4687';
   g.textAlign = 'center';

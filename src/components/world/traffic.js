@@ -74,6 +74,26 @@ export function setupTraffic(ctx) {
     toneMapped: false,
     opacity: 0.7
   });
+  const headRectHonkMat = new THREE.MeshBasicMaterial({
+    map: softRectGlowTex,
+    color: 0xffedd5,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    toneMapped: false,
+    opacity: 0.7
+  });
+  const headCircleHonkMat = new THREE.MeshBasicMaterial({
+    map: tightCircleGlowTex,
+    color: 0xffedd5,
+    blending: THREE.AdditiveBlending,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    toneMapped: false,
+    opacity: 0.7
+  });
   const tailRectGlowMat = new THREE.MeshBasicMaterial({
     map: softRectGlowTex,
     color: 0xef4444,
@@ -84,7 +104,15 @@ export function setupTraffic(ctx) {
     toneMapped: false,
     opacity: 0.7
   });
-  disposables.push(softRectGlowTex, tightCircleGlowTex, headRectGlowMat, headCircleGlowMat, tailRectGlowMat);
+  disposables.push(
+    softRectGlowTex,
+    tightCircleGlowTex,
+    headRectGlowMat,
+    headCircleGlowMat,
+    headRectHonkMat,
+    headCircleHonkMat,
+    tailRectGlowMat
+  );
 
   // Common materials
   const blackRubberMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
@@ -94,9 +122,9 @@ export function setupTraffic(ctx) {
   const tailLightBulbMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.0 });
   const amberLedMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 2.2 });
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.85 });
-  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32, metalness: 0.15 });
-  const busGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.4, metalness: 0.1 });
-  const busWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.24, metalness: 0.28 });
+  const busGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.34, metalness: 0.16 });
+  const busWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.30, metalness: 0.08 });
   const whitePlateMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
   const riderJacketMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.65 });
   const khakiMat = new THREE.MeshStandardMaterial({ color: 0xc29b62, roughness: 0.8 });
@@ -111,22 +139,29 @@ export function setupTraffic(ctx) {
     canvas.width = 256;
     canvas.height = 64;
     const c = canvas.getContext('2d');
-    c.fillStyle = '#14532d';
+    c.fillStyle = '#0f3f22';
     c.fillRect(0, 0, 256, 64);
+    c.fillStyle = '#14532d';
+    c.fillRect(0, 0, 256, 48);
     c.strokeStyle = '#facc15';
     c.lineWidth = 4;
     c.strokeRect(3, 3, 250, 58);
     c.fillStyle = '#f8fafc';
-    c.font = 'bold 26px sans-serif';
+    c.font = '900 26px sans-serif';
     c.textAlign = 'left';
     c.textBaseline = 'middle';
-    c.fillText('BMTC', 14, 33);
-    c.fillStyle = '#facc15';
-    c.fillRect(104, 10, 140, 44);
+    c.fillText('BMTC', 14, 27);
+    c.fillStyle = '#fde047';
+    c.font = 'bold 10px sans-serif';
+    c.fillText('BENGALURU', 15, 49);
     c.fillStyle = '#0f172a';
-    c.font = 'bold 28px monospace';
+    c.fillRect(102, 8, 144, 48);
+    c.fillStyle = '#facc15';
+    c.fillRect(105, 11, 138, 42);
+    c.fillStyle = '#0f172a';
+    c.font = '900 29px monospace';
     c.textAlign = 'center';
-    c.fillText('500D', 174, 34);
+    c.fillText('500D', 174, 33);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.isCanvasTexture = false;
@@ -136,8 +171,8 @@ export function setupTraffic(ctx) {
   const bmtcSignTex = createBmtcSignTexture();
   const bmtcSignMat = new THREE.MeshStandardMaterial({
     map: bmtcSignTex,
-    roughness: 0.35,
-    metalness: 0.1
+    roughness: 0.30,
+    metalness: 0.12
   });
 
   // Shared BMTC front fascia livery texture & material (<=256px, disposed)
@@ -146,10 +181,14 @@ export function setupTraffic(ctx) {
     canvas.width = 256;
     canvas.height = 64;
     const c = canvas.getContext('2d');
-    c.fillStyle = '#14532d';
+    c.fillStyle = '#0f3f22';
     c.fillRect(0, 0, 256, 64);
+    c.fillStyle = '#14532d';
+    c.fillRect(0, 0, 256, 44);
     c.fillStyle = '#facc15';
     c.fillRect(0, 44, 256, 12);
+    c.fillStyle = '#0f172a';
+    c.fillRect(0, 42, 256, 2);
     c.strokeStyle = '#facc15';
     c.lineWidth = 3;
     c.strokeRect(2, 2, 252, 60);
@@ -167,8 +206,8 @@ export function setupTraffic(ctx) {
   const bmtcFasciaTex = createBmtcFasciaTexture();
   const bmtcFasciaMat = new THREE.MeshStandardMaterial({
     map: bmtcFasciaTex,
-    roughness: 0.35,
-    metalness: 0.1
+    roughness: 0.30,
+    metalness: 0.12
   });
 
   disposables.push(
@@ -415,7 +454,7 @@ export function setupTraffic(ctx) {
   const vehicleConfigs = [
     { type: 'tuktuk', x: -55, z: 6.4, direction: 1, baseSpeed: 7.5, minQ: 0, shadowW: 2.8, shadowD: 1.5, plateNumber: 'KA 05 AA 3412' },
     { type: 'car', color: 0xf8fafc, x: -15, z: 12.1, direction: 1, baseSpeed: 10.5, minQ: 0, shadowW: 4.1, shadowD: 2.0, plateNumber: 'KA 01 AB 1411' },
-    { type: 'bus', x: 65, z: 23.7, direction: -1, baseSpeed: 7.0, minQ: 1, shadowW: 8.2, shadowD: 2.8, plateNumber: 'KA 57 F 2841' },
+    { type: 'bus', x: 65, z: 22.8, direction: -1, baseSpeed: 7.0, minQ: 1, shadowW: 8.2, shadowD: 2.8, plateNumber: 'KA 57 F 2841' },
     { type: 'bike', x: 25, z: 17.9, direction: -1, baseSpeed: 11.5, minQ: 2, shadowW: 2.2, shadowD: 0.9, plateNumber: 'KA 03 HM 8820' },
     { type: 'tuktuk', x: -35, z: 17.9, direction: -1, baseSpeed: 8.0, minQ: 2, shadowW: 2.8, shadowD: 1.5, plateNumber: 'KA 04 N 6245' },
     { type: 'car', color: 0xd97706, x: -85, z: 12.1, direction: 1, baseSpeed: 11.0, minQ: 3, shadowW: 4.1, shadowD: 2.0, plateNumber: 'KA 51 ME 7719' }
@@ -431,7 +470,7 @@ export function setupTraffic(ctx) {
     const glows = [];
     const tailGlows = [];
 
-    const paintMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.32, metalness: 0.28 });
+    const paintMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.24, metalness: 0.42 });
     disposables.push(paintMat);
 
     // Continuous lower body profile with sculpted hood slope, beltline & wheel-arch cutouts
@@ -702,6 +741,7 @@ export function setupTraffic(ctx) {
     const roofCrownGeo = extrudeCentered(roofProfile, 2.40, 0.06, 1, 3);
     const roofAcGeo = makeRoundedBox(2.50, 0.20, 1.48, 0.06, 0.02, 2);
     const roofHatchGeo = makeRoundedBox(0.68, 0.08, 0.68, 0.03, 0.01, 2);
+    const roofVentGeo = new THREE.BoxGeometry(0.36, 0.06, 0.28);
     const sillBandGeo = new THREE.BoxGeometry(7.64, 0.16, 0.07);
     const fCornerPillarGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.96, 6);
     const rCornerPillarGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.96, 6);
@@ -712,6 +752,10 @@ export function setupTraffic(ctx) {
       { geometry: roofAcGeo, position: [-0.20, 2.75, 0] },
       { geometry: roofHatchGeo, position: [2.15, 2.71, 0], keepSource: true },
       { geometry: roofHatchGeo, position: [-2.45, 2.71, 0] },
+      { geometry: roofVentGeo, position: [1.45, 2.72, -0.58], keepSource: true },
+      { geometry: roofVentGeo, position: [1.45, 2.72, 0.58], keepSource: true },
+      { geometry: roofVentGeo, position: [-1.75, 2.72, -0.58], keepSource: true },
+      { geometry: roofVentGeo, position: [-1.75, 2.72, 0.58] },
       { geometry: sillBandGeo, position: [0, 1.44, 1.20], keepSource: true },
       { geometry: sillBandGeo, position: [0, 1.44, -1.20] },
       { geometry: fCornerPillarGeo, position: [3.76, 1.90, -1.16], rotation: [0, 0, 0.08], keepSource: true },
@@ -862,11 +906,16 @@ export function setupTraffic(ctx) {
       { geometry: mirrorArmGeo, position: [3.82, 2.02, 1.32], rotation: [-0.22, 0, -0.28] },
       { geometry: mirrorHeadGeo, position: [3.92, 1.84, -1.40], keepSource: true },
       { geometry: mirrorHeadGeo, position: [3.92, 1.84, 1.40] },
-      // Front twin wipers + rear window wiper
+      // Front twin wipers + pivot caps + rear window wiper
       { geometry: wiperGeo, position: [3.84, 1.62, -0.52], rotation: [0, 0, -0.35], keepSource: true },
       { geometry: wiperGeo, position: [3.84, 1.62, 0.52], rotation: [0, 0, -0.35], keepSource: true },
       { geometry: wiperGeo, position: [-3.84, 1.70, 0.15], rotation: [0, 0, 0.42] }
     ];
+    const wiperPivotGeo = new THREE.BoxGeometry(0.04, 0.04, 0.05);
+    metalSpecs.push(
+      { geometry: wiperPivotGeo, position: [3.84, 1.44, -0.58], keepSource: true },
+      { geometry: wiperPivotGeo, position: [3.84, 1.44, 0.46] }
+    );
     // Rear engine bay louvers
     [0.62, 0.72, 0.82, 0.92, 1.02].forEach((ly) => {
       metalSpecs.push({ geometry: rearLouverGeo, position: [-3.86, ly, 0], keepSource: true });
@@ -1312,6 +1361,12 @@ export function setupTraffic(ctx) {
     const bumperGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.12, 6);
     const driverCapBrimGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.02, 6);
     const driverCapCrownGeo = new THREE.CylinderGeometry(0.10, 0.11, 0.05, 6);
+    // Roof luggage rail perimeter & subtle windshield bezel trim (clear of center raycast)
+    const railSideGeo = new THREE.BoxGeometry(0.76, 0.025, 0.025);
+    const railCrossGeo = new THREE.BoxGeometry(0.025, 0.025, 0.86);
+    const railPostGeo = new THREE.BoxGeometry(0.022, 0.075, 0.022);
+    const wsTrimTopGeo = new THREE.BoxGeometry(0.05, 0.03, 0.90);
+    const wsTrimSideGeo = new THREE.BoxGeometry(0.045, 0.56, 0.03);
 
     const metalSpecs = [
       { geometry: lowerBlackTubGeo, position: [-0.35, 0.36, 0] },
@@ -1330,7 +1385,19 @@ export function setupTraffic(ctx) {
       { geometry: wiperGeo, position: [0.45, 1.18, 0.08], rotation: [0, 0, 0.14] },
       { geometry: bumperGeo, position: [-1.07, 0.32, 0], rotation: [Math.PI / 2, 0, 0] },
       { geometry: driverCapBrimGeo, position: [0.09, 1.16, 0], rotation: [0, 0, -0.15] },
-      { geometry: driverCapCrownGeo, position: [0.06, 1.18, 0], rotation: [0, 0, -0.12] }
+      { geometry: driverCapCrownGeo, position: [0.06, 1.18, 0], rotation: [0, 0, -0.12] },
+      { geometry: railSideGeo, position: [-0.48, 1.72, -0.43], keepSource: true },
+      { geometry: railSideGeo, position: [-0.48, 1.72, 0.43] },
+      { geometry: railCrossGeo, position: [-0.86, 1.72, 0], keepSource: true },
+      { geometry: railCrossGeo, position: [-0.10, 1.72, 0] },
+      { geometry: railPostGeo, position: [-0.85, 1.66, -0.43], keepSource: true },
+      { geometry: railPostGeo, position: [-0.85, 1.66, 0.43], keepSource: true },
+      { geometry: railPostGeo, position: [-0.11, 1.66, -0.43], keepSource: true },
+      { geometry: railPostGeo, position: [-0.11, 1.66, 0.43] },
+      { geometry: wsTrimTopGeo, position: [0.38, 1.43, 0], rotation: [0, 0, 0.14], keepSource: true },
+      { geometry: wsTrimTopGeo, position: [0.45, 0.90, 0], rotation: [0, 0, 0.14] },
+      { geometry: wsTrimSideGeo, position: [0.42, 1.16, -0.435], rotation: [0, 0, 0.14], keepSource: true },
+      { geometry: wsTrimSideGeo, position: [0.42, 1.16, 0.435], rotation: [0, 0, 0.14] }
     ];
     [0.54, 0.61, 0.68].forEach((ly) => {
       metalSpecs.push({ geometry: engineLouverGeo, position: [-1.04, ly, 0], keepSource: true });
@@ -1447,7 +1514,7 @@ export function setupTraffic(ctx) {
 
     // Proxy shadow object
     const shadow = {
-      position: { x: cfg.x, y: -0.19, z: cfg.z },
+      position: { x: cfg.x, y: -0.235, z: cfg.z },
       visible: true
     };
 
@@ -1614,10 +1681,9 @@ export function setupTraffic(ctx) {
       const bx = gl.userData.baseScaleX || 0.4;
       const by = gl.userData.baseScaleY || 0.24;
       gl.scale.set(bx * 1.25, by * 1.25, 1);
+      gl.material = gl.userData.shape === 'circle' ? headCircleHonkMat : headRectHonkMat;
       gl.visible = true;
     });
-    headRectGlowMat.opacity = 0.7;
-    headCircleGlowMat.opacity = 0.7;
   }
 
   ctx.traffic = {
@@ -1630,20 +1696,19 @@ export function setupTraffic(ctx) {
   // TIME OF DAY LIGHTING SYNC & THROTTLING
   // -------------------------------------------------------------
   let lastAppliedLightK = -1;
-  let lastAnyHonking = false;
 
-  function syncLighting(lightK, anyHonking) {
+  function syncLighting(lightK) {
     headLightBulbMat.emissiveIntensity = 2.4 * (0.05 + 0.95 * lightK);
     tailLightBulbMat.emissiveIntensity = 2.0 * (0.25 + 0.75 * lightK);
     amberLedMat.emissiveIntensity = 2.2 * (0.6 + 0.4 * lightK);
 
-    const headOpacity = anyHonking ? 0.7 : (lightK * 0.7);
+    const headOpacity = lightK * 0.7;
     headRectGlowMat.opacity = headOpacity;
     headCircleGlowMat.opacity = headOpacity;
     tailRectGlowMat.opacity = 0.7;
   }
 
-  syncLighting(initialLightK, false);
+  syncLighting(initialLightK);
   lastAppliedLightK = initialLightK;
 
   // -------------------------------------------------------------
@@ -1653,7 +1718,7 @@ export function setupTraffic(ctx) {
   let trafficSimAccumulator = 0;
   const ZEBRA_X = 15.0;
 
-  ctx.addUpdater(function trafficUpdater(dt, t) {
+  const trafficUpdater = function trafficUpdater(dt, t) {
     if (ctx.pacing) {
       if (ctx.pacing.getProfile() === 'hidden') return;
       trafficSimAccumulator += dt;
@@ -1684,11 +1749,13 @@ export function setupTraffic(ctx) {
       for (let pIdx = 0; pIdx < peds.length; pIdx++) {
         const ped = peds[pIdx];
         if (!ped.active) continue;
+        const px = ped.collider ? ped.collider.x : ped.x;
+        const pz = ped.collider ? ped.collider.z : ped.z;
         if (
-          ped.x >= 13.5 &&
-          ped.x <= 16.5 &&
-          ped.z >= 2.89 &&
-          ped.z <= 27.11
+          px >= 13.5 &&
+          px <= 16.5 &&
+          pz >= 2.89 &&
+          pz <= 27.11
         ) {
           isPedCrossing = true;
           break;
@@ -1702,30 +1769,23 @@ export function setupTraffic(ctx) {
 
     const k = typeof ctx.nightFactor === 'number' ? ctx.nightFactor : 0.8;
     const lightK = computeLightK(k);
-    let anyHonking = false;
-    for (let hIdx = 0; hIdx < numVehicles; hIdx++) {
-      if (vehicles[hIdx].active && vehicles[hIdx].honkTimer > 0) {
-        anyHonking = true;
-        break;
-      }
-    }
-    if (Math.abs(lightK - lastAppliedLightK) > 0.01 || anyHonking !== lastAnyHonking) {
+    if (Math.abs(lightK - lastAppliedLightK) > 0.01) {
       lastAppliedLightK = lightK;
-      lastAnyHonking = anyHonking;
-      syncLighting(lightK, anyHonking);
+      syncLighting(lightK);
     }
 
     for (let i = 0; i < numVehicles; i++) {
       const v = vehicles[i];
       if (!v.active) continue;
 
-      // Update honk glow timer without setTimeout drift
+      // Update honk glow timer without setTimeout drift or mutating shared headlight materials
       if (v.honkTimer > 0) {
         v.honkTimer -= dt;
         if (v.honkTimer <= 0) {
           v.honkTimer = 0;
           v.glows.forEach((gl) => {
             gl.scale.set(gl.userData.baseScaleX, gl.userData.baseScaleY, 1);
+            gl.material = gl.userData.shape === 'circle' ? headCircleGlowMat : headRectGlowMat;
           });
         }
       }
@@ -1743,6 +1803,9 @@ export function setupTraffic(ctx) {
       }
 
       // Distance culling & rate throttling for far vehicles (> 60m at 10 Hz)
+      if (shouldRunAI) {
+        v.aiPending = true;
+      }
       let stepDt = dt;
       if (camPos) {
         const distToCam = Math.hypot(v.x - camPos.x, v.z - camPos.z);
@@ -1755,12 +1818,16 @@ export function setupTraffic(ctx) {
           v.farAccumulator = 0;
         }
       }
+      const vRunAI = !!v.aiPending;
+      if (vRunAI) {
+        v.aiPending = false;
+      }
 
       // 1. AI Decision at 5 Hz: Headway check & Zebra Crossing Slowdown
-      if (shouldRunAI) {
+      if (vRunAI) {
         let desiredSpeed = v.baseSpeed;
 
-        // A. Headway check
+        // A. Headway check (smoothly match leader speed to prevent oscillation & brake flicker)
         for (let j = 0; j < numVehicles; j++) {
           if (i === j) continue;
           const other = vehicles[j];
@@ -1775,18 +1842,22 @@ export function setupTraffic(ctx) {
               if (distAhead < 0) distAhead += 220;
             }
 
-            const safeGap = v.halfLength + other.halfLength + 6.0;
+            const stopGap = v.halfLength + other.halfLength + 2.5;
+            const safeGap = v.halfLength + other.halfLength + 6.5;
             if (distAhead < safeGap) {
-              desiredSpeed = Math.min(desiredSpeed, Math.max(0, other.currentSpeed * 0.85));
+              const approachFactor = Math.max(0, Math.min(1, (distAhead - stopGap) / 2.0));
+              desiredSpeed = Math.min(desiredSpeed, other.currentSpeed * approachFactor);
             }
           }
         }
 
-        // B. Zebra Crossing check (respect vehicle nose buffer so long buses don't stop on stripes)
+        // B. Zebra Crossing check (account for 5 Hz AI lag + braking distance so fast vehicles stop before stripes)
         if (isCrossingOccupied) {
           const distToZebra = v.direction > 0 ? (ZEBRA_X - v.x) : (v.x - ZEBRA_X);
-          const minStopDist = v.halfLength + 1.8;
-          const maxStopDist = v.halfLength + 18.0;
+          const aiLagDist = v.currentSpeed * 0.2;
+          const brakeDist = v.currentSpeed / 4.5;
+          const minStopDist = v.halfLength + 2.3 + aiLagDist + brakeDist;
+          const maxStopDist = v.halfLength + 22.0;
           if (distToZebra >= minStopDist && distToZebra <= maxStopDist) {
             desiredSpeed = 0;
           }
@@ -1892,7 +1963,7 @@ export function setupTraffic(ctx) {
         _mat.compose(_pos, _quat, _scale);
         instShadows.setMatrixAt(i, _mat);
       } else {
-        _pos.set(v.x, -0.19, v.z);
+        _pos.set(v.x, -0.235, v.z);
         _scale.set(v.shadowW, v.shadowD, 1);
         _mat.compose(_pos, _shQuat, _scale);
         instShadows.setMatrixAt(i, _mat);
@@ -1948,7 +2019,8 @@ export function setupTraffic(ctx) {
     if (instRimsAlloy) instRimsAlloy.instanceMatrix.needsUpdate = true;
     if (instRimsHeavy) instRimsHeavy.instanceMatrix.needsUpdate = true;
     if (instRimsStamped) instRimsStamped.instanceMatrix.needsUpdate = true;
-  });
+  };
+  ctx.addUpdater(trafficUpdater);
 
   // -------------------------------------------------------------
   // QUALITY SCALING (Level 0: ~25%, Level 1: ~40%, Level 2: ~70%, Level 3: 100%)
@@ -1971,6 +2043,11 @@ export function setupTraffic(ctx) {
   // FULL DISPOSER
   // -------------------------------------------------------------
   ctx.addDisposer?.(() => {
+    if (ctx.updaters) {
+      const uIdx = ctx.updaters.indexOf(trafficUpdater);
+      if (uIdx >= 0) ctx.updaters.splice(uIdx, 1);
+    }
+
     if (ctx.qualityListeners) {
       const qIdx = ctx.qualityListeners.indexOf(applyQuality);
       if (qIdx >= 0) ctx.qualityListeners.splice(qIdx, 1);
@@ -1985,13 +2062,14 @@ export function setupTraffic(ctx) {
       if (idxL >= 0) ctx.emissiveMaterials.splice(idxL, 1);
     }
 
-    disposables.forEach((d) => d?.dispose?.());
+    const toDispose = new Set(disposables);
     trafficGroup.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
+      if (o.geometry) toDispose.add(o.geometry);
       if (o.material) {
-        (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m?.dispose?.());
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => toDispose.add(m));
       }
     });
+    toDispose.forEach((d) => d?.dispose?.());
     scene.remove(trafficGroup);
     delete ctx.traffic;
   });

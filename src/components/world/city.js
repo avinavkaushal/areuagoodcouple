@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeStaticByMaterial } from './merge.js';
+import { derivePbrMapsFromTexture, makeFabricWeaveMaps } from './pbrTextures.js';
 import {
   canvasTex,
   makeGroundTexture,
@@ -19,7 +20,6 @@ import {
   makeSoftLightPoolTexture,
   makeContactShadowTexture,
   makeGlowSpriteTexture,
-  makeNeighborSignTexture,
   makeBuildingWindowTexture,
   makeBuildingWindowEmissiveTexture,
   makeFarBuildingTexture,
@@ -102,7 +102,9 @@ export function setupCity(ctx) {
   };
   ctx.roadUniforms = roadUniforms;
 
-  // Shared chunk: Capture point lights specular (street lamps, bulb lights) before directional sunlight runs
+  // Shared chunk: Capture direct specular accumulated before directional sunlight runs
+  // (point + spot lights; NUM_SUN_LIGHTS is 0 in this scene). Note: keep the GLSL variable name
+  // `pointLightsOnlySpecular` intact for downstream road shader replacements and tests.
   const lightsFragBegin = THREE.ShaderChunk.lights_fragment_begin.replace(
     '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )',
     `vec3 pointLightsOnlySpecular = reflectedLight.directSpecular;
@@ -180,11 +182,20 @@ export function setupCity(ctx) {
   const roadBump = makeAsphaltBumpMap().clone();
   roadBump.repeat.set(450, 6);
 
+  const roadNormal = derivePbrMapsFromTexture('road', roadBump, {
+    normalStrength: 1.4,
+    roughMin: 0.55,
+    roughMax: 0.90,
+    maxSize: 512,
+    renderer: ctx.renderer
+  }).normalMap;
   const roadMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: roadTex,
     roughnessMap: roadRoughness,
-    bumpMap: roadBump,
+    normalMap: roadNormal || null,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    bumpMap: roadNormal ? null : roadBump,
     bumpScale: 0.06,
     roughness: 0.65,
     metalness: 0.04,
@@ -243,13 +254,23 @@ export function setupCity(ctx) {
   nearSidewalkTex.repeat.set(1800 / 2.5, 1.0);
   const nearSidewalkBump = makeSidewalkBumpMap().clone();
   nearSidewalkBump.repeat.set(1800 / 2.5, 1.0);
+  const nearSwPbr = derivePbrMapsFromTexture('nearSidewalk', nearSidewalkBump, {
+    normalStrength: 1.8,
+    roughMin: 0.72,
+    roughMax: 0.96,
+    maxSize: 512,
+    renderer: ctx.renderer
+  });
   const nearSidewalkMat = new THREE.MeshStandardMaterial({
     map: nearSidewalkTex,
-    bumpMap: nearSidewalkBump,
+    normalMap: nearSwPbr.normalMap || null,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: nearSwPbr.roughnessMap || null,
+    bumpMap: nearSwPbr.normalMap ? null : nearSidewalkBump,
     bumpScale: 0.025,
-    roughness: 0.80,
+    roughness: 0.85,
     metalness: 0.02,
-    envMapIntensity: 0.15
+    envMapIntensity: 0.16
   });
 
   const nearSidewalk = new THREE.Mesh(new THREE.BoxGeometry(1800, 0.14, 2.5), nearSidewalkMat);
@@ -273,13 +294,31 @@ export function setupCity(ctx) {
   shopSidewalkBump.repeat.copy(shopSidewalkTex.repeat);
   shopSidewalkBump.offset.copy(shopSidewalkTex.offset);
 
+  const shopSwPbr = derivePbrMapsFromTexture('shopApron', shopSidewalkBump, {
+    normalStrength: 1.8,
+    roughMin: 0.72,
+    roughMax: 0.96,
+    maxSize: 512,
+    renderer: ctx.renderer
+  });
+  if (shopSwPbr.normalMap) {
+    shopSwPbr.normalMap.repeat.copy(shopSidewalkTex.repeat);
+    shopSwPbr.normalMap.offset.copy(shopSidewalkTex.offset);
+  }
+  if (shopSwPbr.roughnessMap) {
+    shopSwPbr.roughnessMap.repeat.copy(shopSidewalkTex.repeat);
+    shopSwPbr.roughnessMap.offset.copy(shopSidewalkTex.offset);
+  }
   const shopSidewalkMat = new THREE.MeshStandardMaterial({
     map: shopSidewalkTex,
-    bumpMap: shopSidewalkBump,
+    normalMap: shopSwPbr.normalMap || null,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: shopSwPbr.roughnessMap || null,
+    bumpMap: shopSwPbr.normalMap ? null : shopSidewalkBump,
     bumpScale: 0.025,
-    roughness: 0.80,
+    roughness: 0.85,
     metalness: 0.02,
-    envMapIntensity: 0.15
+    envMapIntensity: 0.16
   });
 
   const shopSidewalkBase = new THREE.Mesh(new THREE.BoxGeometry(shopSidewalkW, 0.14, shopSidewalkD), shopSidewalkMat);
@@ -293,13 +332,23 @@ export function setupCity(ctx) {
   farSidewalkTex.repeat.set(1800 / 2.5, 1.0);
   const farSidewalkBump = makeFarSidewalkBumpMap().clone();
   farSidewalkBump.repeat.set(1800 / 2.5, 1.0);
+  const farSwPbr = derivePbrMapsFromTexture('farSidewalk', farSidewalkBump, {
+    normalStrength: 1.8,
+    roughMin: 0.72,
+    roughMax: 0.96,
+    maxSize: 512,
+    renderer: ctx.renderer
+  });
   const farSidewalkMat = new THREE.MeshStandardMaterial({
     map: farSidewalkTex,
-    bumpMap: farSidewalkBump,
+    normalMap: farSwPbr.normalMap || null,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: farSwPbr.roughnessMap || null,
+    bumpMap: farSwPbr.normalMap ? null : farSidewalkBump,
     bumpScale: 0.025,
-    roughness: 0.80,
+    roughness: 0.85,
     metalness: 0.02,
-    envMapIntensity: 0.15
+    envMapIntensity: 0.16
   });
 
   const farSidewalk = new THREE.Mesh(new THREE.BoxGeometry(1800, 0.14, 3.5), farSidewalkMat);
@@ -451,10 +500,10 @@ export function setupCity(ctx) {
   });
   cityGroup.add(dashesMesh);
 
-  // 4. Zebra Crossing Stripes at X = 15.0
+  // 4. Zebra Crossing Stripes at X = 15.0 (start past near curb z=4.56)
   const zebraGeo = new THREE.PlaneGeometry(2.6, 0.45);
   const zebraSpots = [];
-  for (let zr = 3.6; zr <= 26.8; zr += 0.85) {
+  for (let zr = 5.0; zr <= 26.55; zr += 0.85) {
     zebraSpots.push(zr);
   }
   const zebraMesh = new THREE.InstancedMesh(zebraGeo, stripeMatRoad, zebraSpots.length);
@@ -868,10 +917,13 @@ export function setupCity(ctx) {
   }
 
   function makeRichSignTex({ w = 512, h = 160, bg = '#18181b', fg = '#ffffff', accent = '#facc15', border = null, kannada = '', title = '', sub = '', badge = '' }) {
+    // Supersample to >=1024px wide for crisp Kannada & English lettering close up
+    const ss = w < 1024 ? 2 : 1;
     const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
+    c.width = w * ss;
+    c.height = h * ss;
     const g = c.getContext('2d');
+    if (ss !== 1) g.scale(ss, ss);
 
     g.fillStyle = bg;
     g.fillRect(0, 0, w, h);
@@ -1348,7 +1400,15 @@ export function setupCity(ctx) {
       w: 512, h: 128, bg: '#18181b', fg: '#facc15', accent: '#facc15', border: '#eab308',
       kannada: 'ಸ್ಮೋಕಿ ಡೋಕಿ', title: 'SMOKY DOCKY', sub: 'SHAWARMA • GRILL • ROLLS'
     });
-    const sdSignMat = new THREE.MeshBasicMaterial({ map: sdSignTex });
+    const sdSignMat = new THREE.MeshStandardMaterial({
+      map: sdSignTex,
+      emissive: 0xffffff,
+      emissiveMap: sdSignTex,
+      emissiveIntensity: 0.45,
+      roughness: 0.28,
+      metalness: 0.05
+    });
+    ctx.emissiveMaterials?.push({ material: sdSignMat, baseIntensity: 0.45 });
     localDisposables.push(sdSignMat);
     const sdSign = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.80, 0.82, 0.08), makeSignBoxMaterials(sdSignMat));
     sdSign.position.set(0, 2.85, bd / 2 + 0.04);
@@ -2027,42 +2087,247 @@ export function setupCity(ctx) {
   }
 
   // ============================================================================
-  // FAR SIDE OF ROAD (Z = 33.5, FACING -Z — Kept intact until Phase 2)
+  // FAR SIDE OF ROAD (Z = 33.5, FACING -Z — Mathikere / 80ft Road Storefronts)
   // ============================================================================
-  const sharedShopFrontMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 });
-  localDisposables.push(sharedShopFrontMat);
+  const farPilasterCreamMat = new THREE.MeshStandardMaterial({ color: 0xd6d1c4, roughness: 0.82, metalness: 0.04 });
+  const farPilasterDarkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.12 });
+  const farChajjaMat = new THREE.MeshStandardMaterial({ color: 0x949ba6, roughness: 0.88, metalness: 0.04 });
+  const farParapetMat = new THREE.MeshStandardMaterial({ color: 0x647080, roughness: 0.86, metalness: 0.05 });
+  const farIronMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.68 });
+  const farAcBodyMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.48, metalness: 0.2 });
+  const sintexBlackMat = new THREE.MeshStandardMaterial({ color: 0x181c24, roughness: 0.48, metalness: 0.08 });
+  const sintexBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d68b8, roughness: 0.44, metalness: 0.08 });
+  const farAwningPbr = makeFabricWeaveMaps({ size: 256, repeat: [6, 2], strength: 1.5 });
+  const farTankBodyGeo = new THREE.CylinderGeometry(0.56, 0.56, 1.24, 14);
+  const farTankLidGeo = new THREE.CylinderGeometry(0.26, 0.30, 0.14, 12);
+  localDisposables.push(
+    farPilasterCreamMat,
+    farPilasterDarkMat,
+    farChajjaMat,
+    farParapetMat,
+    farIronMat,
+    farAcBodyMat,
+    sintexBlackMat,
+    sintexBlueMat,
+    farTankBodyGeo,
+    farTankLidGeo
+  );
 
-  function createNeighborShop({ x, z, w, h, d, bodyColor, signTitle, signSub, signBg, signFg, rotY = 0 }) {
+  function addFarPart(group, geo, mat, x, y, z, rx = 0) {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    if (rx) mesh.rotation.x = rx;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  }
+
+  function addFarBalcony(group, { x = 0, y, zFront, w, d = 0.72 }) {
+    // Concrete balcony slab
+    addFarPart(group, new THREE.BoxGeometry(w, 0.14, d), farChajjaMat, x, y, zFront + d / 2);
+    // Dark iron railing frame + balusters
+    const railH = 0.86;
+    const railZ = zFront + d - 0.05;
+    addFarPart(group, new THREE.BoxGeometry(w, 0.05, 0.05), farIronMat, x, y + railH, railZ);
+    addFarPart(group, new THREE.BoxGeometry(w, 0.04, 0.04), farIronMat, x, y + 0.14, railZ);
+    addFarPart(group, new THREE.BoxGeometry(0.05, 0.05, d - 0.04), farIronMat, x - w / 2 + 0.03, y + railH, zFront + d / 2);
+    addFarPart(group, new THREE.BoxGeometry(0.05, 0.05, d - 0.04), farIronMat, x + w / 2 - 0.03, y + railH, zFront + d / 2);
+    const balusterCount = Math.max(4, Math.floor(w / 0.85));
+    for (let i = 0; i <= balusterCount; i++) {
+      const bx = x - w / 2 + 0.04 + ((w - 0.08) * i) / balusterCount;
+      addFarPart(group, new THREE.BoxGeometry(0.04, railH - 0.07, 0.04), farIronMat, bx, y + 0.07 + (railH - 0.07) / 2, railZ);
+    }
+  }
+
+  function addFarAcUnit(group, { x, y, zFront }) {
+    addFarPart(group, new THREE.BoxGeometry(0.72, 0.48, 0.28), farAcBodyMat, x, y, zFront + 0.14);
+    addFarPart(group, new THREE.BoxGeometry(0.36, 0.36, 0.03), farIronMat, x - 0.12, y, zFront + 0.285);
+  }
+
+  function addFarWaterTank(group, { x, roofY, z, color = 'black' }) {
+    const tankMat = color === 'blue' ? sintexBlueMat : sintexBlackMat;
+    addFarPart(group, new THREE.BoxGeometry(1.16, 0.20, 1.16), farChajjaMat, x, roofY + 0.10, z);
+    addFarPart(group, farTankBodyGeo, tankMat, x, roofY + 0.20 + 0.62, z);
+    addFarPart(group, farTankLidGeo, tankMat, x, roofY + 0.20 + 1.24 + 0.07, z);
+  }
+
+  function createNeighborShop({
+    x, z, w, h, d, bodyColor,
+    kannada = '', signTitle, signSub, signBg, signFg = '#ffffff', signAccent, signBorder,
+    awningColors = ['#1e293b', '#f1f5f9'], awningSpan = 0.88, awningOffsetX = 0,
+    pilasterStyle = 'cream', bayLayout = 'split-shutter-right',
+    balconies = [], acUnits = [], waterTanks = [],
+    rotY = 0
+  }) {
     const bGroup = new THREE.Group();
     bGroup.position.set(x, 0, z);
     bGroup.rotation.y = rotY;
 
-    const buildingGeo = createBuildingBoxGeometry(w, h, d);
-    const building = new THREE.Mesh(
-      buildingGeo,
-      new THREE.MeshStandardMaterial({
-        map: makeBuildingWindowTexture(bodyColor),
-        roughness: 0.75
-      })
-    );
+    const zFront = d / 2;
+    const roofY = h - 0.2;
+    const pilasterMat = pilasterStyle === 'dark' ? farPilasterDarkMat : farPilasterCreamMat;
+
+    // 1. Main multi-storey shell (scaled UVs ~1.75m bay x ~3.0m floor height)
+    const buildingGeo = createBuildingBoxGeometry(w, h, d, 14, 24);
+    const buildingMat = new THREE.MeshStandardMaterial({
+      map: makeBuildingWindowTexture(bodyColor),
+      roughness: 0.78
+    });
+    localDisposables.push(buildingGeo, buildingMat);
+    const building = new THREE.Mesh(buildingGeo, buildingMat);
     building.position.y = h / 2 - 0.2;
+    building.castShadow = true;
+    building.receiveShadow = true;
     bGroup.add(building);
 
-    const shopFront = new THREE.Mesh(
-      new THREE.BoxGeometry(w * 0.86, 2.5, 0.12),
-      sharedShopFrontMat
-    );
-    shopFront.position.set(0, 1.15, d / 2 + 0.02);
-    bGroup.add(shopFront);
+    // 2. Ground-floor plinth & compact threshold step (stays tight along z = 30.5)
+    addFarPart(bGroup, new THREE.BoxGeometry(w, 0.26, 0.16), stairStoneMat, 0, -0.07, zFront + 0.08);
+    const stepW = Math.min(w * 0.44, 3.6);
+    const stepOffsetX = bayLayout === 'split-shutter-left' ? w * 0.14 : bayLayout === 'split-shutter-right' ? -w * 0.14 : 0;
+    addFarPart(bGroup, new THREE.BoxGeometry(stepW, 0.13, 0.24), stairStoneMat, stepOffsetX, -0.135, zFront + 0.12);
 
-    const signMat = new THREE.MeshBasicMaterial({ map: makeNeighborSignTexture(signTitle, signSub, signBg, signFg) });
+    // 3. Dark storefront recess backing
+    const openingW = w * 0.88;
+    addFarPart(bGroup, new THREE.BoxGeometry(openingW, 2.48, 0.06), darkFrameMat, 0, 1.30, zFront + 0.03);
+
+    // 4. Ground-floor bay glazing & rolling shutters (varied per shop)
+    const addGlassBay = (bx, bw, mat = warmLitInteriorMat, mullions = 1) => {
+      addFarPart(bGroup, new THREE.BoxGeometry(bw, 2.34, 0.04), mat, bx, 1.24, zFront + 0.08);
+      // Horizontal transom bar
+      addFarPart(bGroup, new THREE.BoxGeometry(bw, 0.06, 0.05), darkFrameMat, bx, 1.98, zFront + 0.115);
+      for (let i = 1; i <= mullions; i++) {
+        const mx = bx - bw / 2 + (bw * i) / (mullions + 1);
+        addFarPart(bGroup, new THREE.BoxGeometry(0.06, 2.36, 0.05), darkFrameMat, mx, 1.24, zFront + 0.115);
+      }
+    };
+    const addShutterBay = (bx, bw, mat = shutterGreyMat) => {
+      addFarPart(bGroup, new THREE.BoxGeometry(bw, 2.34, 0.04), mat, bx, 1.24, zFront + 0.085);
+      // Compact shutter box hood
+      addFarPart(bGroup, new THREE.BoxGeometry(bw + 0.06, 0.18, 0.12), darkFrameMat, bx, 2.38, zFront + 0.11);
+    };
+
+    if (bayLayout === 'split-shutter-right') {
+      const glassW = openingW * 0.64;
+      const shutW = openingW * 0.30;
+      addGlassBay(-openingW / 2 + glassW / 2 + 0.04, glassW, warmLitInteriorMat, 2);
+      addShutterBay(openingW / 2 - shutW / 2 - 0.04, shutW, shutterGreyMat);
+      addFarPart(bGroup, new THREE.BoxGeometry(0.28, 2.52, 0.14), pilasterMat, openingW / 2 - shutW - 0.22, 1.32, zFront + 0.07);
+    } else if (bayLayout === 'split-shutter-left') {
+      const shutW = openingW * 0.30;
+      const glassW = openingW * 0.64;
+      addShutterBay(-openingW / 2 + shutW / 2 + 0.04, shutW, shutterDarkMat);
+      addGlassBay(openingW / 2 - glassW / 2 - 0.04, glassW, warmLitInteriorMat, 2);
+      addFarPart(bGroup, new THREE.BoxGeometry(0.28, 2.52, 0.14), pilasterMat, -openingW / 2 + shutW + 0.22, 1.32, zFront + 0.07);
+    } else if (bayLayout === 'twin-glass') {
+      const bayW = (openingW - 0.44) / 2;
+      addGlassBay(-bayW / 2 - 0.18, bayW, warmLitInteriorMat, 1);
+      addGlassBay(bayW / 2 + 0.18, bayW, warmLitInteriorMat, 1);
+      addFarPart(bGroup, new THREE.BoxGeometry(0.32, 2.52, 0.16), pilasterMat, 0, 1.32, zFront + 0.08);
+    } else if (bayLayout === 'triple-glass') {
+      const bayW = (openingW - 0.36) / 3;
+      addGlassBay(-bayW - 0.14, bayW, warmLitInteriorMat, 1);
+      addGlassBay(0, bayW, darkGlassMat, 1);
+      addGlassBay(bayW + 0.14, bayW, warmLitInteriorMat, 1);
+    } else if (bayLayout === 'bank-atm') {
+      const atmW = openingW * 0.32;
+      const bankW = openingW * 0.62;
+      addGlassBay(-openingW / 2 + atmW / 2 + 0.04, atmW, warmLitInteriorMat, 1);
+      addGlassBay(openingW / 2 - bankW / 2 - 0.04, bankW, darkGlassMat, 2);
+      addFarPart(bGroup, new THREE.BoxGeometry(0.32, 2.52, 0.16), pilasterMat, -openingW / 2 + atmW + 0.22, 1.32, zFront + 0.08);
+    } else {
+      // open-counter (Juice & Chats)
+      addGlassBay(0, openingW - 0.08, warmLitInteriorMat, 2);
+      addFarPart(bGroup, new THREE.BoxGeometry(openingW - 0.08, 0.88, 0.14), darkFrameMat, 0, 0.48, zFront + 0.11);
+    }
+
+    // 5. Outer side pilasters framing the ground-floor opening
+    const pilW = Math.max(0.38, (w - openingW) / 2);
+    addFarPart(bGroup, new THREE.BoxGeometry(pilW, 3.74, 0.16), pilasterMat, -w / 2 + pilW / 2, 1.67, zFront + 0.08);
+    addFarPart(bGroup, new THREE.BoxGeometry(pilW, 3.74, 0.16), pilasterMat, w / 2 - pilW / 2, 1.67, zFront + 0.08);
+
+    // 6. Sloped striped fabric awning
+    const awningTex = makeAwningStripesTex(awningColors[0], awningColors[1]);
+    const awningMat = new THREE.MeshStandardMaterial({
+      map: awningTex,
+      normalMap: farAwningPbr.normalMap || null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: farAwningPbr.roughnessMap || null,
+      roughness: 0.92,
+      metalness: 0.02
+    });
+    localDisposables.push(awningMat);
+    const awningW = w * awningSpan;
+    const awningMesh = new THREE.Mesh(new THREE.BoxGeometry(awningW, 0.07, 0.84), awningMat);
+    awningMesh.position.set(awningOffsetX, 2.48, zFront + 0.40);
+    awningMesh.rotation.x = 0.28;
+    awningMesh.castShadow = true;
+    awningMesh.receiveShadow = true;
+    bGroup.add(awningMesh);
+    // Front valance bar along lower awning lip
+    addFarPart(bGroup, new THREE.BoxGeometry(awningW, 0.04, 0.04), farIronMat, awningOffsetX, 2.34, zFront + 0.81);
+
+    // 7. Rich 1024px supersampled bilingual backlit signage in metallic casing
+    const signTex = makeRichSignTex({
+      w: 512,
+      h: 128,
+      bg: signBg,
+      fg: signFg,
+      accent: signAccent || signFg,
+      border: signBorder || null,
+      kannada,
+      title: signTitle,
+      sub: signSub
+    });
+    const signMat = new THREE.MeshStandardMaterial({
+      map: signTex,
+      emissive: 0xffffff,
+      emissiveMap: signTex,
+      emissiveIntensity: 0.42,
+      roughness: 0.28,
+      metalness: 0.05
+    });
+    ctx.emissiveMaterials?.push({ material: signMat, baseIntensity: 0.42 });
     localDisposables.push(signMat);
     const sign = new THREE.Mesh(
-      new THREE.BoxGeometry(w * 0.82, 0.85, 0.08),
+      new THREE.BoxGeometry(w * 0.84, 0.94, 0.10),
       makeSignBoxMaterials(signMat)
     );
-    sign.position.set(0, 2.85, d / 2 + 0.04);
+    sign.position.set(0, 3.12, zFront + 0.08);
+    sign.castShadow = false;
+    sign.receiveShadow = true;
     bGroup.add(sign);
+
+    // 8. Ground-floor cornice band & upper-floor concrete chajjas
+    addFarPart(bGroup, new THREE.BoxGeometry(w, 0.16, 0.34), farChajjaMat, 0, 3.68, zFront + 0.17);
+    for (let fy = 6.72; fy < roofY - 1.3; fy += 3.05) {
+      addFarPart(bGroup, new THREE.BoxGeometry(w * 0.92, 0.12, 0.46), farChajjaMat, 0, fy, zFront + 0.23);
+    }
+
+    // 9. Select balconies with dark iron railings
+    balconies.forEach((b) => {
+      addFarBalcony(bGroup, { x: b.x ?? 0, y: b.y, zFront, w: b.w ?? w * 0.56, d: b.d ?? 0.70 });
+    });
+
+    // 10. Select wall-mounted AC outdoor units
+    acUnits.forEach((ac) => {
+      addFarAcUnit(bGroup, { x: ac.x, y: ac.y, zFront });
+    });
+
+    // 11. Roof parapet coping (flush inside footprint to prevent clipping neighbors)
+    const pH = 0.62;
+    const pT = 0.22;
+    addFarPart(bGroup, new THREE.BoxGeometry(w, pH, pT), farParapetMat, 0, roofY + pH / 2, zFront - pT / 2);
+    addFarPart(bGroup, new THREE.BoxGeometry(w, pH, pT), farParapetMat, 0, roofY + pH / 2, -zFront + pT / 2);
+    addFarPart(bGroup, new THREE.BoxGeometry(pT, pH, d - pT * 2), farParapetMat, -w / 2 + pT / 2, roofY + pH / 2, 0);
+    addFarPart(bGroup, new THREE.BoxGeometry(pT, pH, d - pT * 2), farParapetMat, w / 2 - pT / 2, roofY + pH / 2, 0);
+    // Subtle front coping cap lip
+    addFarPart(bGroup, new THREE.BoxGeometry(w + 0.06, 0.10, 0.30), farChajjaMat, 0, roofY + pH + 0.05, zFront - 0.10);
+
+    // 12. Rooftop Sintex-style overhead water tanks
+    waterTanks.forEach((tk) => {
+      addFarWaterTank(bGroup, { x: tk.x, roofY, z: tk.z, color: tk.color });
+    });
 
     cityGroup.add(bGroup);
     ctx.addBoxCollider?.({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
@@ -2075,10 +2340,19 @@ export function setupCity(ctx) {
     h: 12.5,
     d: 6.0,
     bodyColor: '#2d2338',
+    kannada: 'ಬೆಂಗಳೂರು ಬುಕ್ಸ್',
     signTitle: 'BENGALURU BOOKS',
-    signSub: 'Stationery & Xerox',
+    signSub: 'STATIONERY & XEROX',
     signBg: '#1e3a8a',
-    signFg: '#bae6fd',
+    signFg: '#ffffff',
+    signAccent: '#bae6fd',
+    signBorder: '#60a5fa',
+    awningColors: ['#1d4ed8', '#f1f5f9'],
+    pilasterStyle: 'cream',
+    bayLayout: 'split-shutter-right',
+    balconies: [{ x: -0.4, y: 6.72, w: 4.8 }],
+    acUnits: [{ x: 2.6, y: 4.55 }, { x: -2.9, y: 7.65 }],
+    waterTanks: [{ x: -1.6, z: 0.9, color: 'black' }, { x: 1.4, z: -0.8, color: 'blue' }],
     rotY: Math.PI
   });
 
@@ -2089,10 +2363,19 @@ export function setupCity(ctx) {
     h: 14.5,
     d: 6.2,
     bodyColor: '#362436',
+    kannada: 'ರಾಮಯ್ಯ ಆರ್ಕೇಡ್',
     signTitle: 'RAMAIAH ARCADE',
-    signSub: 'Tech Park & Co-Working',
+    signSub: 'TECH PARK & CO-WORKING',
     signBg: '#31102f',
-    signFg: '#fdba74',
+    signFg: '#fef3c7',
+    signAccent: '#fdba74',
+    signBorder: '#a855f7',
+    awningColors: ['#4a1d4f', '#f59e0b'],
+    pilasterStyle: 'dark',
+    bayLayout: 'triple-glass',
+    balconies: [{ x: 0, y: 6.72, w: 5.8 }, { x: 0, y: 9.77, w: 4.6 }],
+    acUnits: [{ x: -3.4, y: 4.55 }, { x: 3.4, y: 7.65 }, { x: -3.1, y: 10.7 }],
+    waterTanks: [{ x: -2.1, z: 1.0, color: 'blue' }, { x: -0.4, z: 1.0, color: 'blue' }, { x: 2.0, z: -0.7, color: 'black' }],
     rotY: Math.PI
   });
 
@@ -2103,10 +2386,19 @@ export function setupCity(ctx) {
     h: 11.2,
     d: 6.0,
     bodyColor: '#282c3e',
+    kannada: 'ಕಾರ್ನರ್ ಜ್ಯೂಸ್ & ಚಾಟ್ಸ್',
     signTitle: 'CORNER JUICE & CHATS',
-    signSub: 'Fresh Fruit Bowls & Rolls',
+    signSub: 'FRESH FRUIT BOWLS & ROLLS',
     signBg: '#c2410c',
-    signFg: '#ffedd5',
+    signFg: '#ffffff',
+    signAccent: '#fef08a',
+    signBorder: '#fb923c',
+    awningColors: ['#ea580c', '#fef3c7'],
+    pilasterStyle: 'cream',
+    bayLayout: 'open-counter',
+    balconies: [{ x: 0.4, y: 3.68, w: 4.2 }],
+    acUnits: [{ x: -2.4, y: 7.65 }],
+    waterTanks: [{ x: 1.3, z: 0.8, color: 'black' }],
     rotY: Math.PI
   });
 
@@ -2117,10 +2409,19 @@ export function setupCity(ctx) {
     h: 10.5,
     d: 6.0,
     bodyColor: '#1e3a8a',
+    kannada: 'ನಂದಿನಿ ಹಾಲಿನ ಕೇಂದ್ರ',
     signTitle: 'NANDINI MILK PARLOUR',
-    signSub: 'KMF Dairy • Fresh Milk & Peda',
+    signSub: 'KMF DAIRY • MILK & PEDA',
     signBg: '#1d4ed8',
     signFg: '#ffffff',
+    signAccent: '#bfdbfe',
+    signBorder: '#f8fafc',
+    awningColors: ['#0284c7', '#f8fafc'],
+    pilasterStyle: 'cream',
+    bayLayout: 'split-shutter-left',
+    balconies: [],
+    acUnits: [{ x: 2.3, y: 4.55 }],
+    waterTanks: [{ x: -1.4, z: 0.7, color: 'blue' }],
     rotY: Math.PI
   });
 
@@ -2131,10 +2432,19 @@ export function setupCity(ctx) {
     h: 11.5,
     d: 6.0,
     bodyColor: '#451a03',
+    kannada: 'ಶ್ರೀ ಕೃಷ್ಣ ಸ್ವೀಟ್ಸ್',
     signTitle: 'SRI KRISHNA SWEETS',
-    signSub: 'Pure Ghee Mysurpa & Savouries',
+    signSub: 'PURE GHEE MYSURPA & SAVOURIES',
     signBg: '#991b1b',
-    signFg: '#fef08a',
+    signFg: '#ffffff',
+    signAccent: '#fef08a',
+    signBorder: '#facc15',
+    awningColors: ['#7f1d1d', '#facc15'],
+    pilasterStyle: 'cream',
+    bayLayout: 'twin-glass',
+    balconies: [{ x: 0, y: 6.72, w: 4.8 }],
+    acUnits: [{ x: -2.6, y: 4.55 }, { x: 2.6, y: 4.55 }],
+    waterTanks: [{ x: -1.5, z: 0.8, color: 'black' }, { x: 1.5, z: -0.6, color: 'blue' }],
     rotY: Math.PI
   });
 
@@ -2145,10 +2455,21 @@ export function setupCity(ctx) {
     h: 10.0,
     d: 6.0,
     bodyColor: '#172554',
+    kannada: 'ಕೆನರಾ ಬ್ಯಾಂಕ್ & ಎಟಿಎಂ',
     signTitle: 'CANARA BANK & ATM',
-    signSub: '24 Hour Banking & Forex',
+    signSub: '24 HR BANKING & FOREX',
     signBg: '#0284c7',
     signFg: '#ffffff',
+    signAccent: '#fde047',
+    signBorder: '#facc15',
+    awningColors: ['#0369a1', '#facc15'],
+    awningSpan: 0.56,
+    awningOffsetX: 1.12,
+    pilasterStyle: 'dark',
+    bayLayout: 'bank-atm',
+    balconies: [],
+    acUnits: [{ x: -2.3, y: 4.55 }, { x: 2.3, y: 7.65 }],
+    waterTanks: [{ x: 1.2, z: 0.9, color: 'blue' }],
     rotY: Math.PI
   });
 
@@ -2159,10 +2480,19 @@ export function setupCity(ctx) {
     h: 11.0,
     d: 6.0,
     bodyColor: '#3b0764',
+    kannada: 'ಕೆಫೆ ಕಾಫಿ ಡೇ',
     signTitle: 'CAFE COFFEE DAY',
-    signSub: 'A Lot Can Happen Over Coffee',
+    signSub: 'A LOT CAN HAPPEN OVER COFFEE',
     signBg: '#7f1d1d',
     signFg: '#ffffff',
+    signAccent: '#fecaca',
+    signBorder: '#f87171',
+    awningColors: ['#991b1b', '#18181b'],
+    pilasterStyle: 'dark',
+    bayLayout: 'triple-glass',
+    balconies: [{ x: 0, y: 6.72, w: 4.6 }],
+    acUnits: [{ x: -2.6, y: 4.55 }],
+    waterTanks: [{ x: 1.4, z: 0.8, color: 'black' }],
     rotY: Math.PI
   });
 
@@ -2173,10 +2503,19 @@ export function setupCity(ctx) {
     h: 12.0,
     d: 6.0,
     bodyColor: '#134e4a',
+    kannada: 'ಮಣಿಪಾಲ್ ಹೆಲ್ತ್ ಕ್ಲಿನಿಕ್',
     signTitle: 'MANIPAL HEALTH CLINIC',
-    signSub: 'Diagnostics, Pharmacy & OPD',
+    signSub: 'DIAGNOSTICS, PHARMACY & OPD',
     signBg: '#047857',
     signFg: '#ffffff',
+    signAccent: '#a7f3d0',
+    signBorder: '#6ee7b7',
+    awningColors: ['#059669', '#f1f5f9'],
+    pilasterStyle: 'dark',
+    bayLayout: 'split-shutter-right',
+    balconies: [{ x: 0, y: 6.72, w: 4.4 }],
+    acUnits: [{ x: 2.3, y: 4.55 }, { x: -2.3, y: 7.65 }],
+    waterTanks: [{ x: -1.4, z: 0.8, color: 'blue' }, { x: 1.4, z: -0.7, color: 'black' }],
     rotY: Math.PI
   });
 
@@ -2266,7 +2605,6 @@ export function setupCity(ctx) {
     fog: true,
     toneMapped: false
   });
-  lightPoolMat.renderOrder = 3;
   ctx.lightPoolMat = lightPoolMat;
 
   lightPoolMat.onBeforeCompile = (shader) => {
@@ -2314,6 +2652,7 @@ export function setupCity(ctx) {
   };
 
   const lightPoolsMesh = new THREE.InstancedMesh(lightPoolGeo, lightPoolMat, streetLampSpecs.length);
+  lightPoolsMesh.renderOrder = 3;
   const poolM = new THREE.Matrix4();
   const poolP = new THREE.Vector3();
   const poolQ = new THREE.Quaternion();
@@ -2341,10 +2680,10 @@ export function setupCity(ctx) {
       varying float vCamDist;
       ${shader.fragmentShader}
     `.replace(
-      '#include <dithering_fragment>',
-      `#include <dithering_fragment>
-       float nearFade = smoothstep(0.8, 2.5, vCamDist);
-       gl_FragColor.a *= nearFade;`
+      '#include <fog_fragment>',
+      `float nearFade = smoothstep(0.8, 2.5, vCamDist);
+       gl_FragColor.a *= nearFade;
+       #include <fog_fragment>`
     );
   };
   ctx.addDisposer?.(() => streetLampGlowMat.dispose());
@@ -2938,7 +3277,7 @@ export function setupCity(ctx) {
 
   const nearTreeX = [
     -145, -132, -119, -106, -93, -80, -67, -55, -42, -26, -15, -6.5,
-    8.2, 19.5, 30.2, 42, 55, 67, 80, 93, 106, 119, 132, 145
+    8.2, 19.5, 32.5, 42, 55, 67, 80, 93, 106, 119, 132, 145
   ];
   nearTreeX.forEach((tx, i) => {
     const s = 0.92 + ((i * 7) % 5) * 0.04;
@@ -2955,7 +3294,7 @@ export function setupCity(ctx) {
 
   const farTreeX = [
     -144, -131, -118, -105, -92, -79, -66, -53, -40, -28, -15, -3,
-    10, 22, 35, 48, 61, 74, 87, 100, 113, 126, 139
+    10, 26.5, 35, 48, 61, 74, 87, 100, 113, 126, 139
   ];
   farTreeX.forEach((tx, i) => {
     const s = 0.94 + ((i * 11) % 5) * 0.04;
@@ -3054,7 +3393,7 @@ export function setupCity(ctx) {
     groupsToCheck.forEach((grp) => {
       if (!grp) return;
       grp.traverse((child) => {
-        if (!child.isMesh) return;
+        if (!child.isMesh || child.isInstancedMesh) return;
         if (child.userData.neverCull) return;
         let isParkChild = false;
         let p = child.parent;

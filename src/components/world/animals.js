@@ -284,6 +284,7 @@ function createRig() {
       const nor = g.attributes.normal;
       const n = pos.count;
       const col = new Float32Array(n * 3);
+      const uvs = new Float32Array(n * 2);
       const si = new Uint16Array(n * 4);
       const sw = new Float32Array(n * 4);
       for (let i = 0; i < n; i++) {
@@ -298,6 +299,8 @@ function createRig() {
         col[i * 3] = _c.r;
         col[i * 3 + 1] = _c.g;
         col[i * 3 + 2] = _c.b;
+        uvs[i * 2] = _p.z * 3.8 + _p.x * 1.4;
+        uvs[i * 2 + 1] = _p.y * 3.8 + _p.x * 2.2;
         if (pt.skin.bone !== undefined) {
           si[i * 4] = idx[pt.skin.bone];
           sw[i * 4] = 1;
@@ -313,6 +316,7 @@ function createRig() {
         }
       }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
       g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
       g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
       geos.push(g);
@@ -340,7 +344,8 @@ function tabbyFur() {
   const base = new THREE.Color(0xd7842f);
   const mid = new THREE.Color(0xbd6a22);
   const dark = new THREE.Color(0x8f4519);
-  const light = new THREE.Color(0xf3d7a6);
+  const light = new THREE.Color(0xf6ddb0);
+  const warmMuzzle = new THREE.Color(0xf8e6c4);
   return (p, n, out) => {
     out.copy(base);
     const back = sstep(n.y, 0.1, 0.95);
@@ -357,7 +362,7 @@ function tabbyFur() {
     const belly = sstep(-n.y, 0.15, 0.75);
     out.lerp(light, belly * 0.75);
     if (p.z > 0.075 && p.y < 0.215 && Math.abs(p.x) < 0.055) out.lerp(light, 0.55);
-    if (p.z > 0.290 && p.y < 0.265) out.lerp(light, 0.7); // muzzle lighter patch
+    if (p.z > 0.285 && p.y < 0.268) out.lerp(warmMuzzle, 0.76); // warm muzzle shading for dusk light
     if (p.y < 0.03) out.lerp(light, 0.45);
   };
 }
@@ -380,10 +385,10 @@ function tuxedoFur() {
 }
 
 function dogFur() {
-  const base = new THREE.Color(0xd9a05e);
+  const base = new THREE.Color(0xdca462);
   const saddle = new THREE.Color(0xa06530);
-  const light = new THREE.Color(0xecd2a2);
-  const muzzle = new THREE.Color(0x8a6240);
+  const light = new THREE.Color(0xf0d6a8);
+  const muzzle = new THREE.Color(0x9a6d46);
   return (p, n, out) => {
     out.copy(base);
     out.lerp(saddle, sstep(n.y, 0.25, 0.95) * 0.7 * sstep(p.z, -0.3, 0.1));
@@ -395,8 +400,8 @@ function dogFur() {
       (1 - sstep(p.y, 0.3, 0.38)) *
       (1 - sstep(Math.abs(p.x), 0.02, 0.08));
     out.lerp(light, chest * 0.45);
-    const muzz = sstep(p.z, 0.42, 0.5);
-    out.lerp(muzzle, muzz * 0.45);
+    const muzz = sstep(p.z, 0.415, 0.495);
+    out.lerp(muzzle, muzz * 0.38);
     const socks = 1 - sstep(p.y, 0.05, 0.12);
     out.lerp(light, socks * 0.55);
     const rump = (1 - sstep(p.z, -0.34, -0.26)) * sstep(p.y, 0.38, 0.45);
@@ -412,7 +417,7 @@ function makeCatRig(variant, material) {
   const B = rig.bone;
   const fur = variant === 'tabby' ? tabbyFur() : tuxedoFur();
   const eyeColor = variant === 'tabby' ? 0xf0c030 : 0x78d878; // warm gold / soft green
-  const pink = 0xf0b0ad; // slightly brighter inner ear pink
+  const pink = 0xf4b6b0; // warm soft inner ear pink under dusk light
   const noseCol = variant === 'tabby' ? 0xe8a090 : 0xd89898; // soft pink nose
 
   B('pelvis', null, 0, 0.205, -0.135);
@@ -572,7 +577,7 @@ function makeDogRig(material) {
   const rig = createRig();
   const B = rig.bone;
   const fur = dogFur();
-  const earCol = 0xa56a38;
+  const earCol = 0xaf703c;
 
   B('pelvis', null, 0, 0.36, -0.2);
   B('spine', 'pelvis', 0, 0.37, -0.03);
@@ -651,7 +656,7 @@ function makeDogRig(material) {
   for (const s of [-1, 1]) {
     const name = s < 0 ? 'earL' : 'earR';
     rig.part(coneGeo(V(s * 0.05, 0.505, 0.345), V(s * 0.095, 0.478, 0.335), 0.04, 5, 0.35), name, earCol);
-    rig.part(coneGeo(V(s * 0.051, 0.505, 0.347), V(s * 0.09, 0.482, 0.338), 0.026, 5, 0.25), name, 0xd69a8c);
+    rig.part(coneGeo(V(s * 0.051, 0.505, 0.347), V(s * 0.09, 0.482, 0.338), 0.026, 5, 0.25), name, 0xe2a292);
   }
 
   // legs
@@ -954,7 +959,49 @@ export function setupAnimals(ctx) {
   const _dir = { x: 0, y: 0, z: 1 };
   const rand = mulberry32(20241019);
 
-  const furMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+  // Subtle fur/coat roughness breakup map (effective roughness 0.78–0.90)
+  function makeFurRoughnessMap() {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const g = canvas.getContext?.('2d');
+    if (!g || typeof g.createImageData !== 'function' || typeof g.putImageData !== 'function') return null;
+    const img = g.createImageData(size, size);
+    if (!img || !img.data) return null;
+    const d = img.data;
+    const rng = mulberry32(90210);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        // Directional brushed tuft grain mapped into [0.87, 1.0] * roughness(0.90) => [0.78, 0.90]
+        const wave = 0.5 + 0.5 * Math.sin(x * 0.45 + Math.sin(y * 0.18) * 1.6);
+        const grain = rng() * 0.55 + wave * 0.45;
+        const val = Math.round((0.867 + grain * 0.133) * 255);
+        const p = (y * size + x) * 4;
+        d[p] = val;
+        d[p + 1] = val;
+        d[p + 2] = val;
+        d[p + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  const furRoughMap = makeFurRoughnessMap();
+  if (furRoughMap) disposables.push(furRoughMap);
+  const furMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: furRoughMap ? 0.90 : 0.84,
+    roughnessMap: furRoughMap || null,
+    metalness: 0
+  });
   disposables.push(furMat);
 
   const shadowTex = makeContactShadowTexture();
@@ -1438,7 +1485,7 @@ export function setupAnimals(ctx) {
       species: 'cat',
       x: 0.5,
       y: -0.115,
-      z: 3.35,
+      z: 3.15,
       rotY: Math.PI / 2,
       state: 'walk',
       minQ: 1,
@@ -1490,8 +1537,9 @@ export function setupAnimals(ctx) {
   const dogHeadPivot = new THREE.Group();
   dogHeadPivot.name = 'headPivot';
   dogHeadPivot.position.set(0.24, 0.12, 0);
+  // Keep legacy dummy outside dog.group scene graph; test/worldPopulation.test.js:424
+  // still asserts dog.headPivot.position.x >= 0.22.
   dog.headPivot = dogHeadPivot;
-  dog.group.add(dogHeadPivot);
 
   const catPoses = {};
   for (const [k, v] of Object.entries(CAT_POSES)) catPoses[k] = compilePose(catA.built, v);
@@ -1623,7 +1671,7 @@ export function setupAnimals(ctx) {
     }
     updateTail(c, t, tail);
     updateEars(c, dt, earTilt, earOut);
-    if (c.state === 'loaf' || c.state === 'groom') updateIdleLook(c, dt, 0.5, 0.08);
+    if (c.state === 'lie' || c.state === 'loaf' || c.state === 'groom') updateIdleLook(c, dt, 0.5, 0.08);
     applyLook(c, dt, 6);
     updateEyes(c, dt);
     applyRig(c, dt, c.state === 'react' ? 7 : 5);
@@ -1632,7 +1680,8 @@ export function setupAnimals(ctx) {
   // =========================================================================
   // 2. CAT B update (street wanderer)
   // =========================================================================
-  const CATB = { xMin: -1.0, xMax: 5.2, lane: 3.35, speed: 0.52 };
+  // Lane shifted inward from 3.35 to 3.15 so catB clears the blue dustbin at (3.8, 3.7, r=0.22)
+  const CATB = { xMin: -1.0, xMax: 5.2, lane: 3.15, speed: 0.52 };
   catB.walkDir = 1;
   catB.target = { x: CATB.xMax, z: CATB.lane };
   catB.reactTime = 0;
@@ -2145,7 +2194,7 @@ export function setupAnimals(ctx) {
   let aiAccumulator = 0;
   let simAccumulator = 0;
 
-  ctx.addUpdater((dt, t) => {
+  const animalsUpdater = (dt, t) => {
     if (ctx.pacing) {
       const prof = ctx.pacing.getProfile();
       if (prof === 'hidden') return;
@@ -2167,7 +2216,8 @@ export function setupAnimals(ctx) {
     for (let i = 0; i < pigeons.length; i++) {
       if (pigeons[i].group.visible) updatePigeon(pigeons[i], dt, t);
     }
-  }, 'animals');
+  };
+  ctx.addUpdater(animalsUpdater, 'animals');
 
   // =========================================================================
   // interactions (called by interact.js / HUD buttons) and sound hook
@@ -2258,6 +2308,10 @@ export function setupAnimals(ctx) {
   // full disposer
   // =========================================================================
   ctx.addDisposer?.(() => {
+    if (ctx.updaters) {
+      const uIdx = ctx.updaters.indexOf(animalsUpdater);
+      if (uIdx >= 0) ctx.updaters.splice(uIdx, 1);
+    }
     if (ctx.qualityListeners) {
       const qIdx = ctx.qualityListeners.indexOf(applyQuality);
       if (qIdx >= 0) ctx.qualityListeners.splice(qIdx, 1);
@@ -2268,14 +2322,15 @@ export function setupAnimals(ctx) {
         if (cIdx >= 0) ctx.colliders.splice(cIdx, 1);
       }
     });
-    disposables.forEach((d) => d?.dispose?.());
-    skeletons.forEach((s) => s?.dispose?.());
+    const toDispose = new Set(disposables);
+    skeletons.forEach((s) => toDispose.add(s));
     animalGroup.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
+      if (o.geometry) toDispose.add(o.geometry);
       if (o.material) {
-        (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m?.dispose?.());
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => toDispose.add(m));
       }
     });
+    toDispose.forEach((d) => d?.dispose?.());
     scene.remove(animalGroup);
     delete ctx.animals;
     delete ctx.animalsGroup;

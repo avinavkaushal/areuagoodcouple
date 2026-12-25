@@ -53,19 +53,25 @@ export function mergeStaticByMaterial(group, options = {}) {
     // Mesh must have valid geometry and standard material
     if (!o.geometry || !o.material) return;
     if (Array.isArray(o.material)) return; // skip multi-material meshes
+    if (!o.visible) return; // preserve hidden state
+    if (o.children && o.children.length > 0) return; // don't drop child objects
 
     candidates.push(o);
   });
 
-  // Group candidate meshes by material + shadow flags
+  // Group candidate meshes by material + shadow flags + layer/renderOrder
   const buckets = new Map();
   candidates.forEach((mesh) => {
-    const key = `${mesh.material.uuid}_${mesh.castShadow ? 1 : 0}_${mesh.receiveShadow ? 1 : 0}`;
+    const layerMask = mesh.layers?.mask ?? 1;
+    const renderOrder = mesh.renderOrder ?? 0;
+    const key = `${mesh.material.uuid}_${mesh.castShadow ? 1 : 0}_${mesh.receiveShadow ? 1 : 0}_${layerMask}_${renderOrder}`;
     if (!buckets.has(key)) {
       buckets.set(key, {
         material: mesh.material,
         castShadow: mesh.castShadow,
         receiveShadow: mesh.receiveShadow,
+        layerMask,
+        renderOrder,
         meshes: []
       });
     }
@@ -73,6 +79,7 @@ export function mergeStaticByMaterial(group, options = {}) {
   });
 
   const mergedMeshes = [];
+  const geometriesToDispose = new Set();
 
   buckets.forEach((bucket) => {
     if (bucket.meshes.length < 2) return;
@@ -114,22 +121,31 @@ export function mergeStaticByMaterial(group, options = {}) {
         const mergedMesh = new THREE.Mesh(mergedGeom, bucket.material);
         mergedMesh.castShadow = bucket.castShadow;
         mergedMesh.receiveShadow = bucket.receiveShadow;
+        if (mergedMesh.layers) mergedMesh.layers.mask = bucket.layerMask;
+        mergedMesh.renderOrder = bucket.renderOrder;
         mergedMesh.name = `merged_${bucket.material.name || bucket.material.type}`;
 
         group.add(mergedMesh);
         mergedMeshes.push(mergedMesh);
 
-        // Remove old meshes and dispose individual cloned & original geometries
+        // Remove old meshes and queue non-shared geometries for safe disposal
         meshesToRemove.forEach((oldMesh) => {
           if (oldMesh.parent) {
             oldMesh.parent.remove(oldMesh);
           }
-          oldMesh.geometry.dispose();
+          if (!oldMesh.userData?.sharedGeo && oldMesh.geometry) {
+            geometriesToDispose.add(oldMesh.geometry);
+          }
         });
 
         // Register merged geometry for cleanup
         if (ctx && typeof ctx.addDisposer === 'function') {
           ctx.addDisposer(() => mergedGeom.dispose());
+        }
+      } else {
+        geometries.forEach((g) => g.dispose());
+        if (ctx?.debug) {
+          console.warn('[mergeStaticByMaterial] Merge returned null for material:', bucket.material.uuid);
         }
       }
     } catch (err) {
@@ -138,6 +154,20 @@ export function mergeStaticByMaterial(group, options = {}) {
       geometries.forEach((g) => g.dispose());
     }
   });
+
+  // Dispose only geometries no longer referenced by any remaining mesh in the scene/group
+  if (geometriesToDispose.size > 0) {
+    const searchRoot = ctx?.scene || group;
+    const liveGeos = new Set();
+    searchRoot.traverse((o) => {
+      if (o.geometry) liveGeos.add(o.geometry);
+    });
+    geometriesToDispose.forEach((g) => {
+      if (!liveGeos.has(g)) {
+        g.dispose();
+      }
+    });
+  }
 
   return mergedMeshes;
 }

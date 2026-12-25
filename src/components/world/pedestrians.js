@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeContactShadowTexture } from './textures.js';
 
 export function setupPedestrians(ctx) {
@@ -36,13 +38,92 @@ export function setupPedestrians(ctx) {
     return { position: new THREE.Vector3(x, getGroundY(z) + 0.003, z), visible: true };
   }
 
-  // Non-intersecting low-poly body geometries (anti-glitch, matched topologies)
-  const headGeo = new THREE.SphereGeometry(0.11, 12, 10);
-  const hairGeo = new THREE.SphereGeometry(0.12, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
-  const torsoGeo = new THREE.BoxGeometry(0.24, 0.44, 0.16);
-  const legGeo = new THREE.BoxGeometry(0.09, 0.52, 0.11);
-  const armGeo = new THREE.BoxGeometry(0.07, 0.42, 0.07);
-  const bagGeo = new THREE.BoxGeometry(0.11, 0.18, 0.20);
+  // Helper to normalize & merge temp geometries into a single InstancedMesh geometry
+  function mergePedParts(parts) {
+    const normalized = parts.map((raw) => {
+      const g = raw.index ? raw.toNonIndexed() : raw.clone();
+      for (const k of Object.keys(g.attributes)) {
+        if (k !== 'position' && k !== 'normal' && k !== 'uv') {
+          g.deleteAttribute(k);
+        }
+      }
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv && g.attributes.position) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      }
+      return g;
+    });
+    const merged = BufferGeometryUtils.mergeGeometries(normalized, false);
+    normalized.forEach((g) => g.dispose());
+    parts.forEach((g) => g.dispose());
+    merged.computeVertexNormals();
+    return merged;
+  }
+
+  // Sculpted, merged instanced body geometries (same 10 InstancedMeshes, zero extra draw calls)
+  const headGeo = new THREE.SphereGeometry(0.106, 14, 10);
+
+  // Hair: slightly fuller organic cap with subtle back volume
+  const hairCap = new THREE.SphereGeometry(0.118, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  hairCap.scale(1.02, 1.0, 1.06);
+  const hairBackVol = new THREE.SphereGeometry(0.072, 10, 8);
+  hairBackVol.scale(1.16, 0.90, 0.82);
+  hairBackVol.translate(0, -0.015, -0.068);
+  const hairGeo = mergePedParts([hairCap, hairBackVol]);
+
+  // Torso: tapered hip-to-waist-to-shoulders lathe silhouette + subtle collar/neck stub
+  const torsoProfile = [
+    new THREE.Vector2(0.001, -0.23),
+    new THREE.Vector2(0.118, -0.22),
+    new THREE.Vector2(0.126, -0.15), // hip flare
+    new THREE.Vector2(0.108, -0.04), // tapered waist
+    new THREE.Vector2(0.132, 0.09),  // chest
+    new THREE.Vector2(0.138, 0.165), // rounded shoulders
+    new THREE.Vector2(0.110, 0.205), // shoulder slope
+    new THREE.Vector2(0.056, 0.222), // collar base
+    new THREE.Vector2(0.050, 0.250), // neck stub
+    new THREE.Vector2(0.001, 0.255)
+  ];
+  const torsoGeo = new THREE.LatheGeometry(torsoProfile, 12);
+  torsoGeo.scale(1.0, 1.0, 0.68);
+  torsoGeo.computeVertexNormals();
+
+  // Legs: tapered trouser lathe + rounded shoe cuff at bottom (min y = -0.26 matches ground)
+  const legLathe = new THREE.LatheGeometry([
+    new THREE.Vector2(0.001, -0.215),
+    new THREE.Vector2(0.040, -0.21), // ankle cuff
+    new THREE.Vector2(0.047, -0.06), // calf
+    new THREE.Vector2(0.056, 0.12),  // thigh
+    new THREE.Vector2(0.054, 0.23),  // hip taper
+    new THREE.Vector2(0.001, 0.26)   // rounded hip cap
+  ], 10);
+  legLathe.scale(0.95, 1.0, 1.02);
+  const shoeCuff = new RoundedBoxGeometry(0.088, 0.068, 0.142, 2, 0.018);
+  shoeCuff.translate(0, -0.226, 0.022);
+  const legGeo = mergePedParts([legLathe, shoeCuff]);
+
+  // Arms: rounded shoulder cap + tapered sleeve/forearm + rounded hand sphere
+  const armLathe = new THREE.LatheGeometry([
+    new THREE.Vector2(0.001, -0.175),
+    new THREE.Vector2(0.029, -0.168), // wrist cuff
+    new THREE.Vector2(0.036, -0.03),  // forearm/elbow
+    new THREE.Vector2(0.043, 0.14),   // upper arm
+    new THREE.Vector2(0.038, 0.195),  // shoulder cap
+    new THREE.Vector2(0.001, 0.215)
+  ], 10);
+  const handSphere = new THREE.SphereGeometry(0.029, 8, 6);
+  handSphere.scale(0.92, 1.15, 0.92);
+  handSphere.translate(0, -0.188, 0.004);
+  const armGeo = mergePedParts([armLathe, handSphere]);
+
+  // Bag: rounded backpack with top flap & subtle side-pocket bevel
+  const bagBody = new RoundedBoxGeometry(0.11, 0.22, 0.19, 2, 0.022);
+  const bagFlap = new RoundedBoxGeometry(0.116, 0.055, 0.196, 2, 0.016);
+  bagFlap.translate(0.004, 0.095, 0);
+  const bagPocket = new RoundedBoxGeometry(0.042, 0.115, 0.135, 2, 0.014);
+  bagPocket.translate(0.052, -0.032, 0);
+  const bagGeo = mergePedParts([bagBody, bagFlap, bagPocket]);
+
   const cupGeo = new THREE.CylinderGeometry(0.032, 0.024, 0.085, 8);
   disposables.push(headGeo, hairGeo, torsoGeo, legGeo, armGeo, bagGeo, cupGeo);
 
@@ -107,16 +188,17 @@ export function setupPedestrians(ctx) {
   const sharedHairMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
   disposables.push(sharedShirtMat, sharedPantMat, sharedSkinMat, sharedHairMat);
 
-  const instancedTorsos = new THREE.InstancedMesh(torsoGeo, sharedShirtMat, 14);
-  const instancedHeads = new THREE.InstancedMesh(headGeo, sharedSkinMat, 14);
-  const instancedHairs = new THREE.InstancedMesh(hairGeo, sharedHairMat, 14);
-  const instancedLeftLegs = new THREE.InstancedMesh(legGeo, sharedPantMat, 14);
-  const instancedRightLegs = new THREE.InstancedMesh(legGeo, sharedPantMat, 14);
-  const instancedLeftArms = new THREE.InstancedMesh(armGeo, sharedShirtMat, 14);
-  const instancedRightArms = new THREE.InstancedMesh(armGeo, sharedShirtMat, 14);
-  const instancedBags = new THREE.InstancedMesh(bagGeo, bagMat, 14);
-  const instancedCups = new THREE.InstancedMesh(cupGeo, cupMat, 14);
-  const instancedShadows = new THREE.InstancedMesh(shadowGeo, shadowMat, 14);
+  const PED_COUNT = 13;
+  const instancedTorsos = new THREE.InstancedMesh(torsoGeo, sharedShirtMat, PED_COUNT);
+  const instancedHeads = new THREE.InstancedMesh(headGeo, sharedSkinMat, PED_COUNT);
+  const instancedHairs = new THREE.InstancedMesh(hairGeo, sharedHairMat, PED_COUNT);
+  const instancedLeftLegs = new THREE.InstancedMesh(legGeo, sharedPantMat, PED_COUNT);
+  const instancedRightLegs = new THREE.InstancedMesh(legGeo, sharedPantMat, PED_COUNT);
+  const instancedLeftArms = new THREE.InstancedMesh(armGeo, sharedShirtMat, PED_COUNT);
+  const instancedRightArms = new THREE.InstancedMesh(armGeo, sharedShirtMat, PED_COUNT);
+  const instancedBags = new THREE.InstancedMesh(bagGeo, bagMat, PED_COUNT);
+  const instancedCups = new THREE.InstancedMesh(cupGeo, cupMat, PED_COUNT);
+  const instancedShadows = new THREE.InstancedMesh(shadowGeo, shadowMat, PED_COUNT);
 
   [
     instancedTorsos, instancedHeads, instancedHairs, instancedLeftLegs,
@@ -124,6 +206,7 @@ export function setupPedestrians(ctx) {
     instancedBags, instancedCups, instancedShadows
   ].forEach((im) => {
     im.castShadow = false;
+    im.frustumCulled = false;
     disposables.push(im);
     pedestrianGroup.add(im);
   });
@@ -197,7 +280,7 @@ export function setupPedestrians(ctx) {
   }
 
   // -------------------------------------------------------------
-  // 14 STREET PEDESTRIANS ACROSS ROADS, SIDEWALKS & SHOPS
+  // 13 STREET PEDESTRIANS ACROSS ROADS, SIDEWALKS & SHOPS
   // (Zero people inside cafe; all outdoor street population)
   // -------------------------------------------------------------
   const pedConfigs = [
@@ -426,7 +509,7 @@ export function setupPedestrians(ctx) {
   let pedSimAccumulator = 0;
   ctx.isPedestrianOnCrossing = false;
 
-  ctx.addUpdater(function pedestriansUpdater(dt, t) {
+  const pedestriansUpdater = function pedestriansUpdater(dt, t) {
     if (ctx.pacing) {
       if (ctx.pacing.getProfile() === 'hidden') return;
       pedSimAccumulator += dt;
@@ -452,20 +535,43 @@ export function setupPedestrians(ctx) {
       const p = pedestrians[i];
       if (!p.active) continue;
 
-      // In Eco mode: 50% fewer pedestrians (keep crossing pedestrian always active)
-      if (ctx.isEcoMode && i % 2 !== 0 && p.type !== 'crossing') continue;
+      // In Eco mode: hide odd non-crossing pedestrians and disable their colliders instead of freezing mid-stride
+      const ecoHidden = !!(ctx.isEcoMode && i % 2 !== 0 && p.type !== 'crossing');
+      if (p.ecoHidden !== ecoHidden) {
+        p.ecoHidden = ecoHidden;
+        p.built.group.visible = p.active && !ecoHidden;
+        p.shadow.visible = p.active && !ecoHidden;
+        p.collider.disabled = !p.active || ecoHidden;
+      }
+      if (ecoHidden) continue;
 
       // Distance culling & rate throttling for far pedestrians (> 60m at 10 Hz)
+      if (runAI) {
+        p.aiPending = true;
+      }
+      p.aiElapsed = (p.aiElapsed || 0) + dt;
+      let stepDt = dt;
       if (camPos) {
         const distToCam = Math.hypot(p.x - camPos.x, p.z - camPos.z);
         if (distToCam > 60) {
           p.farAccumulator = (p.farAccumulator || 0) + dt;
           if (p.farAccumulator < 0.1) continue; // 10 Hz
+          stepDt = p.farAccumulator;
+          p.farAccumulator = 0;
+        } else {
           p.farAccumulator = 0;
         }
       }
+      const pedRunAI = !!p.aiPending;
+      let pedAiDt = 0;
+      if (pedRunAI) {
+        pedAiDt = p.aiElapsed;
+        p.aiPending = false;
+        p.aiElapsed = 0;
+      }
 
       // Player avoidance & footpath detection: if player is within 1.2m, step aside laterally; if directly ahead on footpath, yield/stop
+      const isCrossingPed = p.type === 'crossing';
       let targetAvoidOffset = 0;
       let playerInPath = false;
       if (playerPos) {
@@ -474,11 +580,12 @@ export function setupPedestrians(ctx) {
         const distToPlayer = Math.hypot(dx, dz);
 
         if (distToPlayer < 1.2 && distToPlayer > 0.05) {
-          targetAvoidOffset += (dz >= 0 ? 0.35 : -0.35) * (1.2 - distToPlayer);
+          const sep = isCrossingPed ? dx : dz;
+          targetAvoidOffset += (sep >= 0 ? 0.35 : -0.35) * (1.2 - distToPlayer);
         }
 
         // Footpath player detection: if player is directly ahead within stopping distance, pedestrian stops / yields
-        if (p.type !== 'crossing') {
+        if (!isCrossingPed) {
           const isAhead = (p.direction > 0 && playerPos.x > p.x && (playerPos.x - p.x) < 1.4) ||
                           (p.direction < 0 && playerPos.x < p.x && (p.x - playerPos.x) < 1.4);
           if (isAhead && Math.abs(dz) < 0.65) {
@@ -492,13 +599,15 @@ export function setupPedestrians(ctx) {
           }
         }
 
-        // Head glance toward player within 3.0m
+        // Head glance toward player within 3.0m (wrap angle to [-PI, PI] before clamping)
         if (distToPlayer < 3.0 && p.built.headPivot) {
-          const targetAngle = Math.atan2(playerPos.x - p.x, playerPos.z - p.z) - p.built.group.rotation.y;
+          let targetAngle = Math.atan2(playerPos.x - p.x, playerPos.z - p.z) - p.built.group.rotation.y;
+          while (targetAngle > Math.PI) targetAngle -= Math.PI * 2;
+          while (targetAngle < -Math.PI) targetAngle += Math.PI * 2;
           const clamped = Math.max(-0.65, Math.min(0.65, targetAngle));
-          p.built.headPivot.rotation.y = THREE.MathUtils.lerp(p.built.headPivot.rotation.y, clamped, dt * 6.0);
+          p.built.headPivot.rotation.y = THREE.MathUtils.lerp(p.built.headPivot.rotation.y, clamped, stepDt * 6.0);
         } else if (p.built.headPivot) {
-          p.built.headPivot.rotation.y = THREE.MathUtils.lerp(p.built.headPivot.rotation.y, 0, dt * 4.0);
+          p.built.headPivot.rotation.y = THREE.MathUtils.lerp(p.built.headPivot.rotation.y, 0, stepDt * 4.0);
         }
       }
 
@@ -512,7 +621,8 @@ export function setupPedestrians(ctx) {
           const adz = p.z - an.z;
           const distToAnimal = Math.hypot(adx, adz);
           if (distToAnimal < 1.1 && distToAnimal > 0.05) {
-            targetAvoidOffset += (adz >= 0 ? 0.32 : -0.32) * (1.1 - distToAnimal);
+            const sep = isCrossingPed ? adx : adz;
+            targetAvoidOffset += (sep >= 0 ? 0.32 : -0.32) * (1.1 - distToAnimal);
           }
         }
       }
@@ -521,13 +631,14 @@ export function setupPedestrians(ctx) {
       for (let j = 0; j < numPeds; j++) {
         if (i === j) continue;
         const other = pedestrians[j];
-        if (!other.active) continue;
+        if (!other.active || other.ecoHidden) continue;
         const pdx = p.x - other.x;
         const pdz = p.z - other.z;
         const pDist = Math.hypot(pdx, pdz);
         if (pDist < 1.1 && pDist > 0.02) {
           const overlap = 1.1 - pDist;
-          targetAvoidOffset += (pdz >= 0 ? 0.32 : -0.32) * overlap;
+          const sep = isCrossingPed ? pdx : pdz;
+          targetAvoidOffset += (sep >= 0 ? 0.32 : -0.32) * overlap;
         }
       }
 
@@ -540,12 +651,14 @@ export function setupPedestrians(ctx) {
 
           if (col.type === 'circle') {
             const cdx = col.x - p.x;
-            if (Math.abs(cdx) < 1.4) {
-              const cdz = col.z - p.z;
+            const cdz = col.z - p.z;
+            const lateralCheck = isCrossingPed ? Math.abs(cdz) < 1.4 : Math.abs(cdx) < 1.4;
+            if (lateralCheck) {
               const cDist = Math.hypot(cdx, cdz);
               const clearRadius = (col.r || 0.22) + 0.36;
               if (cDist < clearRadius && cDist > 0.01) {
-                const pushSign = cdz > 0 ? -0.42 : 0.42;
+                const sep = isCrossingPed ? cdx : cdz;
+                const pushSign = sep > 0 ? -0.42 : 0.42;
                 targetAvoidOffset += pushSign * (clearRadius - cDist);
               }
             }
@@ -553,21 +666,29 @@ export function setupPedestrians(ctx) {
             const pad = 0.36;
             if (p.x >= col.minX - pad && p.x <= col.maxX + pad) {
               if (p.z >= col.minZ - pad && p.z <= col.maxZ + pad) {
-                const boxMidZ = (col.minZ + col.maxZ) * 0.5;
-                const pushSign = p.z < boxMidZ ? -0.42 : 0.42;
-                targetAvoidOffset += pushSign * 0.38;
+                if (isCrossingPed) {
+                  const boxMidX = (col.minX + col.maxX) * 0.5;
+                  const halfW = (col.maxX - col.minX) * 0.5;
+                  const push = (halfW + pad) - Math.abs(p.x - boxMidX);
+                  targetAvoidOffset += (p.x < boxMidX ? -1 : 1) * push;
+                } else {
+                  const boxMidZ = (col.minZ + col.maxZ) * 0.5;
+                  const halfD = (col.maxZ - col.minZ) * 0.5;
+                  const push = (halfD + pad) - Math.abs(p.z - boxMidZ);
+                  targetAvoidOffset += (p.z < boxMidZ ? -1 : 1) * push;
+                }
               }
             }
           }
         }
       }
 
-      p.avoidOffset = THREE.MathUtils.lerp(p.avoidOffset || 0, targetAvoidOffset, 1 - Math.exp(-dt * 6.0));
+      p.avoidOffset = THREE.MathUtils.lerp(p.avoidOffset || 0, targetAvoidOffset, 1 - Math.exp(-stepDt * 6.0));
 
       // AI decisions at 5 Hz
-      if (runAI) {
+      if (pedRunAI) {
         // Dedicated Crossing Pedestrian (Occasional, natural, randomized crossing)
-        if (p.type === 'crossing') {
+        if (isCrossingPed) {
           if (p.state === 'walking') {
             if (p.direction > 0 && p.z >= 28.2) {
               p.state = 'pausing';
@@ -581,14 +702,14 @@ export function setupPedestrians(ctx) {
               p.pauseTimer = 12.0 + Math.random() * 12.0;
             }
           } else if (p.state === 'pausing') {
-            p.pauseTimer -= 0.2;
+            p.pauseTimer -= pedAiDt;
             if (p.pauseTimer <= 0) {
               p.state = 'walking';
               // Natural random variation in walking speed
               p.speed = 1.12 + Math.random() * 0.16;
             }
           }
-          if (p.z >= 2.89 && p.z <= 27.11) {
+          if (p.z >= 4.45 && p.z <= 27.0) {
             isAnyCrossingRoad = true;
           }
         } else if (p.type === 'sidewalk_near' || p.type === 'shopper') {
@@ -606,22 +727,22 @@ export function setupPedestrians(ctx) {
         }
       }
 
-      // Footpath & road zebra crossing occupancy check on every frame
-      if (p.type === 'crossing') {
-        if (p.z >= 2.89 && p.z <= 27.11) {
+      // Footpath & road zebra crossing occupancy check on every frame (tightened to near curb z = 4.45)
+      if (isCrossingPed) {
+        if (p.z >= 4.45 && p.z <= 27.0) {
           isAnyCrossingRoad = true;
         }
       }
 
       // 2. Movement & Walk Animation
       if (p.speed > 0 && p.state === 'walking' && !playerInPath) {
-        p.walkTimer += dt * (p.speed * 4.4);
+        p.walkTimer += stepDt * (p.speed * 4.4);
 
-        if (p.type === 'crossing') {
-          p.z += p.direction * p.speed * dt;
+        if (isCrossingPed) {
+          p.z += p.direction * p.speed * stepDt;
           p.built.group.rotation.y = p.direction > 0 ? 0 : Math.PI;
         } else {
-          p.x += p.direction * p.speed * dt;
+          p.x += p.direction * p.speed * stepDt;
           p.built.group.rotation.y = p.direction > 0 ? Math.PI / 2 : -Math.PI / 2;
         }
 
@@ -673,30 +794,36 @@ export function setupPedestrians(ctx) {
         }
       }
 
-      // Compute actual position clamped to the open middle of footpath
-      let actualZ = p.z + p.avoidOffset;
-      if (p.type !== 'crossing' && p.type !== 'tea_patron' && p.z < 10.0) {
-        // Near sidewalk middle-of-footpath corridor: clear of shop steps (<= 1.2) and trees/dustbins (>= 3.4)
-        actualZ = Math.max(1.3, Math.min(3.25, actualZ));
-      } else if (p.type !== 'crossing' && p.z > 20.0) {
-        // Far sidewalk corridor: clear of curb (27.0) and far dustbins (29.8)
-        actualZ = Math.max(28.0, Math.min(29.8, actualZ));
+      // Compute actual position clamped to the open corridor (apply avoidance along X for crossing pedestrians)
+      let actualX = p.x;
+      let actualZ = p.z;
+      if (isCrossingPed) {
+        actualX = Math.max(13.8, Math.min(16.2, p.x + p.avoidOffset));
+      } else {
+        actualZ = p.z + p.avoidOffset;
+        if (p.type !== 'tea_patron' && p.z < 10.0) {
+          // Near sidewalk middle-of-footpath corridor: clear of shop steps (<= 1.2) and trees/dustbins (>= 3.4)
+          actualZ = Math.max(1.3, Math.min(3.25, actualZ));
+        } else if (p.z > 20.0) {
+          // Far sidewalk corridor: clear of curb (27.0) and far dustbins (29.8)
+          actualZ = Math.max(28.0, Math.min(29.8, actualZ));
+        }
       }
 
       const groundY = getGroundY(actualZ);
       p.baseY = groundY;
 
       // Update positions with avoidance offset
-      p.built.group.position.x = p.x;
+      p.built.group.position.x = actualX;
       p.built.group.position.z = actualZ;
 
       // Update shadow position directly on ground plane
-      p.shadow.position.x = p.x;
+      p.shadow.position.x = actualX;
       p.shadow.position.y = groundY + 0.003;
       p.shadow.position.z = actualZ;
 
       // Update collider position
-      p.collider.x = p.x;
+      p.collider.x = actualX;
       p.collider.z = actualZ;
     }
 
@@ -708,7 +835,7 @@ export function setupPedestrians(ctx) {
       _invPedWorld.copy(pedestrianGroup.matrixWorld).invert();
 
       pedestrians.forEach((p, i) => {
-        if (!p.active) {
+        if (!p.active || p.ecoHidden) {
           instancedTorsos.setMatrixAt(i, _zeroMat);
           instancedHeads.setMatrixAt(i, _zeroMat);
           instancedHairs.setMatrixAt(i, _zeroMat);
@@ -791,8 +918,9 @@ export function setupPedestrians(ctx) {
         }
 
         // Shadow
+        const shadowX = p.built.group.position.x;
         const shadowZ = p.built.group.position.z;
-        _pPos.set(p.x, getGroundY(shadowZ) + 0.003, shadowZ);
+        _pPos.set(shadowX, getGroundY(shadowZ) + 0.003, shadowZ);
         _pMat.compose(_pPos, _shadowQuat, _pScale);
         instancedShadows.setMatrixAt(i, _pMat);
       });
@@ -810,7 +938,8 @@ export function setupPedestrians(ctx) {
     }
 
     ctx.isPedestrianOnCrossing = isAnyCrossingRoad;
-  });
+  };
+  ctx.addUpdater(pedestriansUpdater);
 
   // -------------------------------------------------------------
   // QUALITY SCALING (Level 0: ~25%, Level 1: ~40%, Level 2: ~70%, Level 3: 100%)
@@ -819,9 +948,10 @@ export function setupPedestrians(ctx) {
     pedestrians.forEach((p) => {
       const active = p.minQ <= level;
       p.active = active;
-      p.built.group.visible = active;
-      p.shadow.visible = active;
-      p.collider.disabled = !active;
+      const visible = active && !p.ecoHidden;
+      p.built.group.visible = visible;
+      p.shadow.visible = visible;
+      p.collider.disabled = !visible;
     });
   }
 
@@ -832,7 +962,7 @@ export function setupPedestrians(ctx) {
 
   // Expose API for external queries & debug HUD
   ctx.pedestrians = {
-    getCount: () => pedestrians.filter((p) => p.active).length,
+    getCount: () => pedestrians.filter((p) => p.active && !p.ecoHidden).length,
     getPedestrians: () => pedestrians
   };
 
@@ -840,6 +970,11 @@ export function setupPedestrians(ctx) {
   // FULL DISPOSER
   // -------------------------------------------------------------
   ctx.addDisposer?.(() => {
+    if (ctx.updaters) {
+      const uIdx = ctx.updaters.indexOf(pedestriansUpdater);
+      if (uIdx >= 0) ctx.updaters.splice(uIdx, 1);
+    }
+
     if (ctx.qualityListeners) {
       const qIdx = ctx.qualityListeners.indexOf(applyQuality);
       if (qIdx >= 0) ctx.qualityListeners.splice(qIdx, 1);

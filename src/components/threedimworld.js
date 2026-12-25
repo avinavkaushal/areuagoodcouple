@@ -102,6 +102,9 @@ export async function startScene(root, options = {}) {
   let rafId = null;
   let ro = null;
   let timer = null;
+  let texturesInitialized = false;
+  let skipIntroTimer = null;
+  let wroteAuditResults = false;
 
   function dispose() {
     if (disposed) return;
@@ -118,6 +121,10 @@ export async function startScene(root, options = {}) {
         console.warn('ResizeObserver disconnect error:', e);
       }
       ro = null;
+    }
+    if (skipIntroTimer !== null) {
+      clearTimeout(skipIntroTimer);
+      skipIntroTimer = null;
     }
     if (timer && typeof timer.dispose === 'function') {
       try {
@@ -149,17 +156,36 @@ export async function startScene(root, options = {}) {
 
       if (ctx.scene) {
         try {
+          const disposedTextures = new Set();
+          const mapKeys = [
+            'map',
+            'roughnessMap',
+            'metalnessMap',
+            'emissiveMap',
+            'bumpMap',
+            'normalMap',
+            'alphaMap',
+            'aoMap',
+            'displacementMap'
+          ];
           ctx.scene.traverse((o) => {
             if (o.isLight && o.shadow && o.shadow.map) {
               o.shadow.map.dispose();
             }
+            if (o.isInstancedMesh && typeof o.dispose === 'function') {
+              o.dispose();
+            }
             if (o.geometry) o.geometry.dispose();
             if (o.material) {
               (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
-                if (m.map) m.map.dispose();
-                if (m.roughnessMap) m.roughnessMap.dispose();
-                if (m.metalnessMap) m.metalnessMap.dispose();
-                if (m.emissiveMap) m.emissiveMap.dispose();
+                if (!m) return;
+                for (let k = 0; k < mapKeys.length; k++) {
+                  const tex = m[mapKeys[k]];
+                  if (tex && !disposedTextures.has(tex)) {
+                    disposedTextures.add(tex);
+                    tex.dispose?.();
+                  }
+                }
                 m.dispose();
               });
             }
@@ -188,6 +214,10 @@ export async function startScene(root, options = {}) {
         }
       }
 
+      if (Array.isArray(ctx.qualityListeners)) {
+        ctx.qualityListeners.length = 0;
+      }
+
       if (ctx.container && typeof ctx.container.remove === 'function') {
         ctx.container.remove();
       } else if (ctx.container && ctx.container.parentNode) {
@@ -195,7 +225,20 @@ export async function startScene(root, options = {}) {
       }
     }
 
-    resetTextureCache();
+    if (typeof window !== 'undefined') {
+      if (window.__sceneCtx === ctx) {
+        delete window.__sceneCtx;
+      }
+      if (wroteAuditResults) {
+        delete window.__auditResults;
+        wroteAuditResults = false;
+      }
+    }
+
+    if (texturesInitialized) {
+      texturesInitialized = false;
+      resetTextureCache();
+    }
   }
 
   try {
@@ -205,6 +248,7 @@ export async function startScene(root, options = {}) {
       return dispose;
     }
     initTextures(ctx.renderer);
+    texturesInitialized = true;
 
     // Trigger font loading in background without blocking 3D scene startup
     loadFonts().catch(() => {});
@@ -269,11 +313,12 @@ export async function startScene(root, options = {}) {
       window.__sceneCtx = ctx;
       if (window.location && window.location.search.includes('audit')) {
         window.__auditResults = runSceneAudit(ctx);
+        wroteAuditResults = true;
       }
     }
 
-    if (typeof options.onReady === 'function') {
-      options.onReady(ctx);
+    if (typeof options.onSceneReady === 'function') {
+      options.onSceneReady(ctx);
     }
 
     const isDebug = typeof window !== 'undefined' && window.location && (window.location.search.includes('debug') || window.location.search.includes('perf'));
@@ -314,6 +359,14 @@ export async function startScene(root, options = {}) {
     function animate() {
       if (disposed) return;
       rafId = requestAnimationFrame(animate);
+
+      // Frame pacing: evaluate activity and skip rendering BEFORE updating timer
+      // so delta accumulates accurately across skipped frames (preserves real-time speed).
+      ctx.pacing?.checkPacing();
+      if (ctx.pacing && !ctx.pacing.shouldRender()) {
+        return;
+      }
+
       timer.update();
       const dtReal = Math.min(timer.getDelta(), 0.05);
       const t = timer.getElapsed();
@@ -326,6 +379,7 @@ export async function startScene(root, options = {}) {
 
       // Track shadow-map refreshes per second
       if (isDebug) {
+        ctx.lastShadowCalls = 0;
         const nowSec = performance.now();
         if (nowSec - lastShadowSecTime >= 1000) {
           ctx.shadowRefreshesPerSec = shadowRefreshCount;
@@ -334,12 +388,6 @@ export async function startScene(root, options = {}) {
           ctx.shadowCallerRates = { ...(ctx.shadowCallersInSec || {}) };
           ctx.shadowCallersInSec = {};
         }
-      }
-
-      // Frame pacing: evaluate activity and skip rendering if paced (idle 30 fps, hidden 0 fps)
-      ctx.pacing?.checkPacing();
-      if (ctx.pacing && !ctx.pacing.shouldRender(dtReal)) {
-        return;
       }
 
       const frameStart = performance.now();
@@ -362,8 +410,11 @@ export async function startScene(root, options = {}) {
         ctx.renderer.info.reset();
       }
 
-      for (let i = 0; i < ctx.updaters.length; i++) {
-        const u = ctx.updaters[i];
+      // Snapshot updater list so in-place removals inside updaters never skip neighbors
+      const updaterSnapshot = ctx.updaters.slice();
+      for (let i = 0; i < updaterSnapshot.length; i++) {
+        const u = updaterSnapshot[i];
+        if (ctx.updaters.indexOf(u) === -1) continue;
         if (isDebug) {
           const uStart = performance.now();
           try {
@@ -376,7 +427,7 @@ export async function startScene(root, options = {}) {
         } else {
           try {
             u(dtReal, t);
-          } catch (err) {
+          } catch {
             // ignore in prod
           }
         }
@@ -431,7 +482,12 @@ export async function startScene(root, options = {}) {
 
     if (shouldSkipIntro) {
       if (typeof options.onReady === 'function') {
-        setTimeout(options.onReady, 0);
+        skipIntroTimer = setTimeout(() => {
+          skipIntroTimer = null;
+          if (!disposed) {
+            options.onReady(ctx);
+          }
+        }, 0);
       }
     } else {
       const roadStartPos = new THREE.Vector3(0.5, 3.8, 22.0);
@@ -519,13 +575,16 @@ export async function startScene(root, options = {}) {
         const idx = ctx.updaters.indexOf(introUpdater);
         if (idx !== -1) ctx.updaters.splice(idx, 1);
 
-        if (typeof options.onReady === 'function') {
-          options.onReady();
+        if (!disposed && typeof options.onReady === 'function') {
+          options.onReady(ctx);
         }
       }
       ctx.finishIntro = finishIntro;
 
-      const onSkipPointer = () => finishIntro();
+      const onSkipPointer = (e) => {
+        if (e?.target?.closest?.('.hud-btn-close')) return;
+        finishIntro();
+      };
       const onSkipKey = () => finishIntro();
 
       function cleanupListeners() {

@@ -10,11 +10,14 @@ export default function Env3D({ onClose, message, photos, onReady, skipIntro }) 
   const [loadError, setLoadError] = useState(null);
   const [retryKey, setRetryKey] = useState(0);
 
-  // Consider it mobile only if screen is narrow or touch-only with no mouse/trackpad pointer
-  const isNonDesktop =
-    typeof window !== "undefined" &&
-    ((typeof matchMedia !== "undefined" && !matchMedia("(pointer: fine)").matches && matchMedia("(pointer: coarse)").matches) ||
-      window.innerWidth < 700);
+  // Consider it mobile only if screen is narrow or touch-only with no mouse/trackpad pointer.
+  // Evaluated once on mount so resizing a live desktop window doesn't tear down an active scene.
+  const [isNonDesktop] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      ((typeof matchMedia !== "undefined" && !matchMedia("(pointer: fine)").matches && matchMedia("(pointer: coarse)").matches) ||
+        window.innerWidth < 700)
+  );
 
   const shouldStart = !isNonDesktop || proceedMobile;
 
@@ -38,10 +41,18 @@ export default function Env3D({ onClose, message, photos, onReady, skipIntro }) 
       message: messageRef.current,
       photos: photosRef.current,
       skipIntro: skipIntroRef.current,
-      onReady: (sceneCtx) => {
-        ctxRef.current = sceneCtx || (typeof window !== "undefined" ? window.__sceneCtx : null);
+      onSceneReady: (sceneCtx) => {
+        ctxRef.current = sceneCtx || null;
+        if (ctxRef.current?.frames?.setPhotos && photosRef.current !== undefined) {
+          ctxRef.current.frames.setPhotos(photosRef.current);
+        }
         setIsLoading(false);
-        if (typeof onReadyRef.current === "function") onReadyRef.current(ctxRef.current);
+      },
+      onReady: (sceneCtx) => {
+        const activeCtx = sceneCtx || ctxRef.current || null;
+        if (activeCtx) ctxRef.current = activeCtx;
+        setIsLoading(false);
+        if (typeof onReadyRef.current === "function") onReadyRef.current(activeCtx);
       },
       onLoaded: () => {
         setIsLoading(false);
@@ -67,7 +78,7 @@ export default function Env3D({ onClose, message, photos, onReady, skipIntro }) 
       isFirstMount.current = false;
       return;
     }
-    const currentCtx = ctxRef.current || (typeof window !== "undefined" ? window.__sceneCtx : null);
+    const currentCtx = ctxRef.current;
     if (currentCtx?.frames?.setPhotos) {
       currentCtx.frames.setPhotos(photos);
     }

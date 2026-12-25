@@ -87,6 +87,10 @@ export function setupAudio(ctx) {
       if (audioCtx && audioCtx.state === 'running') {
         audioCtx.suspend().catch(() => {});
       }
+      if (catAudio) catAudio.pause();
+      if (dogAudio) dogAudio.pause();
+      if (clickAudio) clickAudio.pause();
+      if (doorAudio) doorAudio.pause();
     } else {
       if (audioCtx && audioCtx.state === 'suspended' && userGestureOccurred) {
         audioCtx.resume().catch(() => {});
@@ -160,7 +164,7 @@ export function setupAudio(ctx) {
 
   // 2. Cat Sound (using /public/sfx/cat.mp3 with synth fallback)
   function playPurr() {
-    if (isMuted) return;
+    if (isDisposed || isMuted) return;
     if (typeof Audio !== 'undefined') {
       try {
         if (!catAudio) initAudioElements();
@@ -219,7 +223,7 @@ export function setupAudio(ctx) {
 
   // 3. Dog Sound (using /public/sfx/dog.mp3 with synth fallback)
   function playBark() {
-    if (isMuted) return;
+    if (isDisposed || isMuted) return;
     if (typeof Audio !== 'undefined') {
       try {
         if (!dogAudio) initAudioElements();
@@ -343,7 +347,7 @@ export function setupAudio(ctx) {
 
   // 7. Counter Gate Latch / Door Sound (using /public/sfx/door.mp3 with synth fallback)
   function playDoor() {
-    if (isMuted) return;
+    if (isDisposed || isMuted) return;
     if (typeof Audio !== 'undefined') {
       try {
         if (!doorAudio) initAudioElements();
@@ -425,7 +429,7 @@ export function setupAudio(ctx) {
 
   // 9. UI Click Sound (using /public/sfx/click.mp3 with synth fallback)
   function playClick() {
-    if (isMuted) return;
+    if (isDisposed || isMuted) return;
     if (typeof Audio !== 'undefined') {
       try {
         if (!clickAudio) initAudioElements();
@@ -505,6 +509,22 @@ export function setupAudio(ctx) {
 
   ctx.audio = audioApi;
 
+  function disposeAudioEl(el) {
+    if (!el) return null;
+    try {
+      el.pause();
+      if (typeof el.removeAttribute === 'function') {
+        el.removeAttribute('src');
+      }
+      if (typeof el.load === 'function') {
+        el.load();
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
   // Cleanup on unmount
   ctx.addDisposer?.(() => {
     isDisposed = true;
@@ -515,26 +535,10 @@ export function setupAudio(ctx) {
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     }
-    if (catAudio) {
-      catAudio.pause();
-      catAudio.src = '';
-      catAudio = null;
-    }
-    if (dogAudio) {
-      dogAudio.pause();
-      dogAudio.src = '';
-      dogAudio = null;
-    }
-    if (clickAudio) {
-      clickAudio.pause();
-      clickAudio.src = '';
-      clickAudio = null;
-    }
-    if (doorAudio) {
-      doorAudio.pause();
-      doorAudio.src = '';
-      doorAudio = null;
-    }
+    catAudio = disposeAudioEl(catAudio);
+    dogAudio = disposeAudioEl(dogAudio);
+    clickAudio = disposeAudioEl(clickAudio);
+    doorAudio = disposeAudioEl(doorAudio);
     if (audioCtx) {
       try {
         if (typeof audioCtx.close === 'function') {

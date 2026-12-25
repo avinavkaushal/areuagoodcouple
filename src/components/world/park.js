@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeSoftLightPoolTexture } from './textures.js';
 import { mergeStaticByMaterial } from './merge.js';
+import { derivePbrMapsFromTexture } from './pbrTextures.js';
 
 export const PARK_TREES = [
   // Planned planting: shade trees sit on the perimeter, away from paths, spaced on purpose
@@ -574,13 +575,23 @@ export function setupPark(ctx, parentGroup) {
   parkGroup.add(parkLawn);
 
   // 2. Interlocking Paver Walkways & Plaza Aprons
+  const paverPbr = derivePbrMapsFromTexture('parkPaver', paverTex, {
+    normalStrength: 2.0,
+    roughMin: 0.68,
+    roughMax: 0.95,
+    maxSize: 512,
+    renderer: ctx.renderer
+  });
   const parkPathMat = track(
     new THREE.MeshStandardMaterial({
       map: paverTex,
-      bumpMap: paverTex,
+      normalMap: paverPbr.normalMap || null,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: paverPbr.roughnessMap || null,
+      bumpMap: paverPbr.normalMap ? null : paverTex,
       bumpScale: 0.015,
-      roughness: 0.85,
-      metalness: 0.05
+      roughness: 0.88,
+      metalness: 0.04
     })
   );
   // ==========================================
@@ -728,12 +739,22 @@ export function setupPark(ctx, parentGroup) {
   // ==========================================
   // SECTION 3: PERIMETER COMPOUND WALL, IRON GRILLE & GRAND ENTRANCE
   // ==========================================
+  const wallPbr = derivePbrMapsFromTexture('parkWall', wallPlasterTex, {
+    normalStrength: 1.6,
+    roughMin: 0.72,
+    roughMax: 0.96,
+    maxSize: 512,
+    renderer: ctx.renderer
+  });
   const parkWallMat = track(
     new THREE.MeshStandardMaterial({
       map: wallPlasterTex,
-      bumpMap: wallPlasterTex,
+      normalMap: wallPbr.normalMap || null,
+      normalScale: new THREE.Vector2(0.6, 0.6),
+      roughnessMap: wallPbr.roughnessMap || null,
+      bumpMap: wallPbr.normalMap ? null : wallPlasterTex,
       bumpScale: 0.012,
-      roughness: 0.78
+      roughness: 0.82
     })
   );
   const copingStoneMat = track(
@@ -1058,8 +1079,8 @@ export function setupPark(ctx, parentGroup) {
   archCurve.userData.staticFreeze = true;
   parkGroup.add(archCurve);
 
-  // Decorative gold municipal medallion crowning the top arch
-  const archMedallion = new THREE.Mesh(gateMedallionGeo, goldAccentMat);
+  // Decorative gold municipal medallion crowning the top arch (cloned so merging won't dispose live gate-leaf geo)
+  const archMedallion = new THREE.Mesh(gateMedallionGeo.clone(), goldAccentMat);
   archMedallion.position.set(20.5, 3.18, 30.7);
   archMedallion.scale.set(0.85, 0.85, 0.85);
   archMedallion.userData.staticFreeze = true;
@@ -1394,14 +1415,12 @@ export function setupPark(ctx, parentGroup) {
         if (Math.abs(rotY - Math.PI * 0.5) < 0.01 && Math.abs(cx - 17.55) < 0.1) {
           if (wz >= 33.0 && wz <= 35.0 && wx > 17.82) {
             wx = 17.82;
-            lz = (cx - wx) / sinR;
           }
         }
         // Back hedge near lamp posts at z = 44.43:
         if (rotY === 0 && Math.abs(cz - 44.85) < 0.1) {
           if ((Math.abs(wx - 25.5) < 0.4 || Math.abs(wx - 33.0) < 0.4) && wz < 44.59) {
             wz = 44.59;
-            lz = wz - cz;
           }
         }
 
@@ -1418,9 +1437,9 @@ export function setupPark(ctx, parentGroup) {
       });
 
       // 2. Mid Layer: 2 staggered clumps across depth, covering the 0.65m compound wall
-      [-0.09, 0.09].forEach((zRatio, zi) => {
+      [-0.09, 0.09].forEach((zRatio) => {
         const lx = lxCenter + (st % 2 === 0 ? 0.06 : -0.06) + (rng() - 0.5) * 0.04;
-        let lz = zRatio * width + (rng() - 0.5) * 0.03;
+        const lz = zRatio * width + (rng() - 0.5) * 0.03;
 
         let wx = cx + lx * cosR - lz * sinR;
         let wz = cz + lx * sinR + lz * cosR;
@@ -1428,13 +1447,11 @@ export function setupPark(ctx, parentGroup) {
         if (Math.abs(rotY - Math.PI * 0.5) < 0.01 && Math.abs(cx - 17.55) < 0.1) {
           if (wz >= 33.0 && wz <= 35.0 && wx > 17.82) {
             wx = 17.82;
-            lz = (cx - wx) / sinR;
           }
         }
         if (rotY === 0 && Math.abs(cz - 44.85) < 0.1) {
           if ((Math.abs(wx - 25.5) < 0.4 || Math.abs(wx - 33.0) < 0.4) && wz < 44.59) {
             wz = 44.59;
-            lz = wz - cz;
           }
         }
 
@@ -3052,10 +3069,10 @@ export function setupPark(ctx, parentGroup) {
       varying float vCamDist;
       ${shader.fragmentShader}
     `.replace(
-      '#include <dithering_fragment>',
-      `#include <dithering_fragment>
-       float nearFade = smoothstep(0.8, 2.5, vCamDist);
-       gl_FragColor.a *= nearFade;`
+      '#include <fog_fragment>',
+      `float nearFade = smoothstep(0.8, 2.5, vCamDist);
+       gl_FragColor.a *= nearFade;
+       #include <fog_fragment>`
     );
   };
 
@@ -3158,7 +3175,6 @@ export function setupPark(ctx, parentGroup) {
       toneMapped: false
     })
   );
-  parkLightPoolMat.renderOrder = 3;
   ctx.parkLightPoolMat = parkLightPoolMat;
 
   // Illuminating light sources: Ground pools & physical PointLights for ground and nearby objects
@@ -3169,11 +3185,12 @@ export function setupPark(ctx, parentGroup) {
     { x: 33.0, z: 44.43, lightY: 2.45, poolY: -0.092, poolScale: 5.5, intensity: 2.6, dist: 8.5 },
     { x: 25.5, z: 44.43, lightY: 2.45, poolY: -0.092, poolScale: 5.6, intensity: 2.8, dist: 9.0 },
     { x: 19.1, z: 41.5, lightY: 2.45, poolY: -0.092, poolScale: 5.2, intensity: 2.4, dist: 8.0 },
-    { x: GAZEBO_POS.x, z: GAZEBO_POS.z, lightY: 1.90, poolY: -0.090, poolScale: 4.6, intensity: 2.8, dist: 6.5 },
+    { x: GAZEBO_POS.x, z: GAZEBO_POS.z, lightY: 1.90, poolY: 0.054, poolScale: 4.6, intensity: 2.8, dist: 6.5 },
     { x: 20.5, z: 30.7, lightY: 2.05, poolY: -0.092, poolScale: 4.8, intensity: 2.5, dist: 7.5 }
   ];
 
   const parkLightPoolsMesh = new THREE.InstancedMesh(parkLightPoolGeo, parkLightPoolMat, parkLightSources.length);
+  parkLightPoolsMesh.renderOrder = 3;
   parkLightPoolsMesh.userData.neverCull = true;
   parkLightPoolsMesh.userData.excludeFromMerge = true;
   parkLightPoolsMesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
@@ -3405,42 +3422,35 @@ export function setupPark(ctx, parentGroup) {
       rip.mat.opacity = Math.max(0, 0.65 * (1.0 - cycle));
     }
 
-    // Bobbing water lilies & lotus blossoms
+    // Bobbing water lilies (aligned with POOL_WATER_Y / UPPER_WATER_Y)
     for (let p = 0; p < fountainLilyPads.length; p++) {
       const pad = fountainLilyPads[p];
       const isUpper = pad.position.y > 0.7;
-      const baseY = isUpper ? 0.985 : 0.380;
+      const baseY = (isUpper ? UPPER_WATER_Y : POOL_WATER_Y) + 0.004;
       pad.position.y = baseY + 0.003 * Math.sin(t * 2.2 + p * 1.4);
       pad.rotation.x = -Math.PI * 0.5 + 0.02 * Math.sin(t * 1.8 + p);
-    }
-    for (let b = 0; b < fountainLotusBlossoms.length; b++) {
-      const fl = fountainLotusBlossoms[b];
-      const lotusGrp = fl.group || fl;
-      const baseY = fl.baseY ?? 0.380;
-      lotusGrp.position.y = baseY + 0.0035 * Math.sin(t * 2.0 + b * 2.1);
-      lotusGrp.rotation.z = 0.025 * Math.sin(t * 1.7 + b);
     }
 
     // 2 Fountain Fluttering Butterflies (hover around flowers, settle at night)
     if (isNightMode) {
       fountainBfGroup1.position.set(0.65, 0.12, 0.35);
-      fountainBfMesh1.scale.set(1.0, 0.2, 1.0);
+      fountainBfMesh1.scale.set(1.0, 1.0, 0.2);
       fountainBfGroup2.position.set(-0.60, 0.12, -0.40);
-      fountainBfMesh2.scale.set(1.0, 0.2, 1.0);
+      fountainBfMesh2.scale.set(1.0, 1.0, 0.2);
     } else {
       const bf1X = Math.sin(t * 1.35) * 0.65;
       const bf1Z = Math.sin(t * 2.7) * 0.50;
       const bf1Y = 0.65 + Math.sin(t * 3.2) * 0.22;
       fountainBfGroup1.position.set(bf1X, bf1Y, bf1Z);
-      fountainBfGroup1.rotation.y = Math.atan2(Math.cos(t * 1.35) * 0.65, Math.cos(t * 2.7) * 2.7 * 0.50);
-      fountainBfMesh1.scale.y = 0.2 + 0.8 * Math.abs(Math.sin(t * 22.0));
+      fountainBfGroup1.rotation.y = Math.atan2(Math.cos(t * 1.35) * 1.35 * 0.65, Math.cos(t * 2.7) * 2.7 * 0.50);
+      fountainBfMesh1.scale.set(0.2 + 0.8 * Math.abs(Math.sin(t * 22.0)), 1.0, 1.0);
 
       const bf2X = Math.sin(t * 1.15 + 2.0) * 0.58;
       const bf2Z = Math.sin(t * 2.3 + 1.0) * 0.62;
       const bf2Y = 0.82 + Math.cos(t * 3.5) * 0.20;
       fountainBfGroup2.position.set(bf2X, bf2Y, bf2Z);
-      fountainBfGroup2.rotation.y = Math.atan2(Math.cos(t * 1.15 + 2.0) * 0.58, Math.cos(t * 2.3 + 1.0) * 2.3 * 0.62);
-      fountainBfMesh2.scale.y = 0.2 + 0.8 * Math.abs(Math.sin(t * 20.0 + 1.2));
+      fountainBfGroup2.rotation.y = Math.atan2(Math.cos(t * 1.15 + 2.0) * 1.15 * 0.58, Math.cos(t * 2.3 + 1.0) * 2.3 * 0.62);
+      fountainBfMesh2.scale.set(0.2 + 0.8 * Math.abs(Math.sin(t * 20.0 + 1.2)), 1.0, 1.0);
     }
   }
 
@@ -3543,21 +3553,28 @@ export function setupPark(ctx, parentGroup) {
   parkGroup.userData.excludeFromMerge = true;
   parkGroup.userData.neverCull = true;
 
-  // Wire animation hooks (userData + ctx hooks + automatic onBeforeRender fallback)
+  // Wire animation hooks (single clock source: prefer ctx.addUpdater, fallback to onBeforeRender only if no loop hook)
   parkGroup.userData.update = updatePark;
+  let hasExternalUpdater = false;
   if (typeof ctx.addUpdater === 'function') {
     ctx.addUpdater((dt, t) => updatePark(t, dt), 'parkAnimations');
+    hasExternalUpdater = true;
   } else if (Array.isArray(ctx.updaters)) {
     ctx.updaters.push(updatePark);
+    hasExternalUpdater = true;
   } else if (typeof ctx.onUpdate === 'function') {
     ctx.onUpdate(updatePark);
+    hasExternalUpdater = true;
   } else if (Array.isArray(ctx.tickListeners)) {
     ctx.tickListeners.push(updatePark);
+    hasExternalUpdater = true;
   }
 
-  parkLawn.onBeforeRender = () => {
-    updatePark(performance.now() * 0.001);
-  };
+  if (!hasExternalUpdater) {
+    parkLawn.onBeforeRender = () => {
+      updatePark(performance.now() * 0.001);
+    };
+  }
 
   // Run one initial pose frame immediately
   updatePark(0);

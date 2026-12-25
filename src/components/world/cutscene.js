@@ -40,6 +40,8 @@ export function setupCutscene(ctx, options = {}) {
   let state = 'idle'; // 'idle' | 'running' | 'done'
   let isPlaying = false;
   let activeTimers = [];
+  const activeUpdaters = new Set();
+  let activeCountUpAnimId = null;
   let dismissListeners = [];
   let activeOverlay = null;
   let activeHeartsMesh = null;
@@ -53,6 +55,31 @@ export function setupCutscene(ctx, options = {}) {
   let _origArmPos = null;
 
   const disposables = [];
+
+  function addCutsceneUpdater(fn) {
+    activeUpdaters.add(fn);
+    ctx.addUpdater(fn);
+  }
+
+  function removeCutsceneUpdater(fn) {
+    activeUpdaters.delete(fn);
+    const uIdx = ctx.updaters.indexOf(fn);
+    if (uIdx !== -1) ctx.updaters.splice(uIdx, 1);
+  }
+
+  function clearAllUpdaters() {
+    for (const fn of Array.from(activeUpdaters)) {
+      removeCutsceneUpdater(fn);
+    }
+    activeUpdaters.clear();
+  }
+
+  function cancelCountUpAnim() {
+    if (activeCountUpAnimId !== null && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(activeCountUpAnimId);
+    }
+    activeCountUpAnimId = null;
+  }
 
   function safeTimeout(fn, ms) {
     const id = setTimeout(() => {
@@ -275,7 +302,7 @@ export function setupCutscene(ctx, options = {}) {
 
   // ── 4. Trigger Cutscene Animation Sequence ────────────────────────────────
   function triggerCutscene() {
-    if (isPlaying || state === 'running') return;
+    if (state !== 'idle') return;
     isPlaying = true;
     state = 'running';
     syncButtonLabel();
@@ -316,11 +343,10 @@ export function setupCutscene(ctx, options = {}) {
       controls.update();
 
       if (progress >= 1.0) {
-        const uIdx = ctx.updaters.indexOf(camUpdater);
-        if (uIdx !== -1) ctx.updaters.splice(uIdx, 1);
+        removeCutsceneUpdater(camUpdater);
       }
     };
-    ctx.addUpdater(camUpdater);
+    addCutsceneUpdater(camUpdater);
 
     // B. Boy's Arm & Held Block Animation onto table
     const armPivot = getArmPivot();
@@ -333,6 +359,7 @@ export function setupCutscene(ctx, options = {}) {
 
     let armTime = 0;
     const armDuration = 0.95;
+    const overlayHoldDuration = 0.7;
     const initialArmRotX = armPivot ? armPivot.rotation.x : 0;
     const initialArmRotY = armPivot ? armPivot.rotation.y : 0;
     const initialArmRotZ = armPivot ? armPivot.rotation.z : 0;
@@ -347,87 +374,13 @@ export function setupCutscene(ctx, options = {}) {
     const initialHeadRotX = boy?.headGroup ? boy.headGroup.rotation.x : 0;
     const initialHeadRotY = boy?.headGroup ? boy.headGroup.rotation.y : 0;
     let vinylStarted = false;
-    let blockPlaced = false;
+    let blockHidden = false;
+    let placementCompleted = false;
 
-    const armUpdater = (dt) => {
-      if (!armPivot) return;
-      armTime += dt;
-      const progress = Math.min(1.0, armTime / armDuration);
+    function runPlacementCompletion() {
+      if (placementCompleted) return;
+      placementCompleted = true;
 
-      let reachFrac;
-      if (progress < 0.75) {
-        // Smoothstep reach toward table slot (lands accurately right on slot at 0.75)
-        const u = progress / 0.75;
-        reachFrac = u * u * (3 - 2 * u);
-      } else {
-        // Smooth ease retract after placing block
-        const u = (progress - 0.75) / 0.25;
-        reachFrac = 1.0 - u * u;
-      }
-
-      // 1. Natural lift arc so the hand and block clear any surface while moving forward
-      const arcLift = Math.sin(Math.min(1.0, progress / 0.75) * Math.PI) * 0.055;
-
-      // 2. Torso leans forward and turns slightly toward the table
-      if (boy?.upperBody) {
-        boy.upperBody.rotation.x = initialUbRotX + 0.22 * reachFrac;
-        boy.upperBody.rotation.y = initialUbRotY - 0.22 * reachFrac;
-        boy.upperBody.position.z = initialUbPosZ + 0.12 * reachFrac;
-      }
-
-      // 3. Head tilts down to look at the block being placed
-      if (boy?.headGroup) {
-        boy.headGroup.rotation.x = initialHeadRotX + 0.16 * reachFrac;
-        boy.headGroup.rotation.y = initialHeadRotY - 0.14 * reachFrac;
-      }
-
-      // 4. Shoulder extension / reach forward
-      armPivot.position.x = initialArmPosX - 0.112 * reachFrac;
-      armPivot.position.y = initialArmPosY - 0.021 * reachFrac + arcLift;
-      armPivot.position.z = initialArmPosZ + 0.123 * reachFrac;
-
-      // 5. Arm rotation bringing the held block right to the slot
-      armPivot.rotation.x = initialArmRotX + 0.233 * reachFrac + (progress < 0.75 ? Math.sin(progress / 0.75 * Math.PI) * 0.08 : 0);
-      armPivot.rotation.y = initialArmRotY - 0.777 * reachFrac;
-      armPivot.rotation.z = initialArmRotZ - 0.013 * reachFrac;
-
-      // At placement apex: reparent block to jengaGroup (not just visibility toggle).
-      if (progress >= 0.75 && !blockPlaced) {
-        blockPlaced = true;
-        // Hide the held block while arm completes its return arc.
-        if (boyHeldBlock) boyHeldBlock.visible = false;
-      }
-
-      // Requirement 2: As soon as block places, start vinyl playing
-      if (progress >= 0.75 && !vinylStarted) {
-        vinylStarted = true;
-        if (ctx.vinyl?.play) {
-          ctx.vinyl.play();
-        }
-        if (typeof ctx.updateUiVinyl === 'function') {
-          ctx.updateUiVinyl();
-        }
-      }
-
-      if (progress >= 1.0) {
-        // Arm transitions smoothly over ~0.6s to idle pose above counter
-        const uIdx = ctx.updaters.indexOf(armUpdater);
-        if (uIdx !== -1) ctx.updaters.splice(uIdx, 1);
-
-        startArmReturnToIdle(
-          armPivot,
-          armPivot.rotation.x, armPivot.rotation.y, armPivot.rotation.z,
-          initialArmRotX, initialArmRotY, initialArmRotZ,
-          armPivot.position.x, armPivot.position.y, armPivot.position.z,
-          initialArmPosX, initialArmPosY, initialArmPosZ,
-          boy
-        );
-      }
-    };
-    ctx.addUpdater(armUpdater);
-
-    // C. Brief hold (0.4s) after placement -> letters I L U complete!
-    safeTimeout(() => {
       // Ensure vinyl starts playing even if armUpdater did not trigger
       if (!vinylStarted && ctx.vinyl?.play) {
         vinylStarted = true;
@@ -454,12 +407,106 @@ export function setupCutscene(ctx, options = {}) {
       const q = ctx.qualityLevel ?? 3;
       const count = q === 3 ? 40 : (q === 2 ? 30 : (q === 1 ? 20 : 12));
       spawnBurstOfHearts(count, tableCenter);
+    }
 
-      // 4. Centered Days Counter Overlay (counting days from 14th Nov 2024)
+    if (armPivot) {
+      let overlayDelayTime = 0;
+      const overlayDelayUpdater = (dt) => {
+        overlayDelayTime += dt;
+        if (overlayDelayTime >= overlayHoldDuration) {
+          removeCutsceneUpdater(overlayDelayUpdater);
+          showCenteredOverlay(options.message);
+        }
+      };
+
+      const armUpdater = (dt) => {
+        armTime += dt;
+        const progress = Math.min(1.0, armTime / armDuration);
+
+        let reachFrac;
+        if (progress < 0.75) {
+          // Smoothstep reach toward table slot (lands accurately right on slot at 0.75)
+          const u = progress / 0.75;
+          reachFrac = u * u * (3 - 2 * u);
+        } else {
+          // Smooth ease retract after placing block
+          const u = (progress - 0.75) / 0.25;
+          reachFrac = 1.0 - u * u;
+        }
+
+        // 1. Natural lift arc so the hand and block clear any surface while moving forward
+        const arcLift = Math.sin(Math.min(1.0, progress / 0.75) * Math.PI) * 0.055;
+
+        // 2. Torso leans forward and turns slightly toward the table
+        if (boy?.upperBody) {
+          boy.upperBody.rotation.x = initialUbRotX + 0.22 * reachFrac;
+          boy.upperBody.rotation.y = initialUbRotY - 0.22 * reachFrac;
+          boy.upperBody.position.z = initialUbPosZ + 0.12 * reachFrac;
+        }
+
+        // 3. Head tilts down to look at the block being placed
+        if (boy?.headGroup) {
+          boy.headGroup.rotation.x = initialHeadRotX + 0.16 * reachFrac;
+          boy.headGroup.rotation.y = initialHeadRotY - 0.14 * reachFrac;
+        }
+
+        // 4. Shoulder extension / reach forward
+        armPivot.position.x = initialArmPosX - 0.112 * reachFrac;
+        armPivot.position.y = initialArmPosY - 0.021 * reachFrac + arcLift;
+        armPivot.position.z = initialArmPosZ + 0.123 * reachFrac;
+
+        // 5. Arm rotation bringing the held block right to the slot
+        armPivot.rotation.x = initialArmRotX + 0.233 * reachFrac + (progress < 0.75 ? Math.sin(progress / 0.75 * Math.PI) * 0.08 : 0);
+        armPivot.rotation.y = initialArmRotY - 0.777 * reachFrac;
+        armPivot.rotation.z = initialArmRotZ - 0.013 * reachFrac;
+
+        // At placement apex: hide the held block only if still parented to armPivot.
+        if (progress >= 0.75 && !blockHidden) {
+          blockHidden = true;
+          if (boyHeldBlock && boyHeldBlock.parent === armPivot) {
+            boyHeldBlock.visible = false;
+          }
+        }
+
+        // Requirement 2: As soon as block places, start vinyl playing
+        if (progress >= 0.75 && !vinylStarted) {
+          vinylStarted = true;
+          if (ctx.vinyl?.play) {
+            ctx.vinyl.play();
+          }
+          if (typeof ctx.updateUiVinyl === 'function') {
+            ctx.updateUiVinyl();
+          }
+        }
+
+        if (progress >= 1.0) {
+          removeCutsceneUpdater(armUpdater);
+
+          // Drive placement, bloom pulse, hearts, and overlay off dt progress
+          runPlacementCompletion();
+          addCutsceneUpdater(overlayDelayUpdater);
+
+          // Arm transitions smoothly over ~0.6s to idle pose above counter
+          startArmReturnToIdle(
+            armPivot,
+            armPivot.rotation.x, armPivot.rotation.y, armPivot.rotation.z,
+            initialArmRotX, initialArmRotY, initialArmRotZ,
+            armPivot.position.x, armPivot.position.y, armPivot.position.z,
+            initialArmPosX, initialArmPosY, initialArmPosZ,
+            boy
+          );
+        }
+      };
+      addCutsceneUpdater(armUpdater);
+    } else {
+      // Fallback when no boy arm rig exists (do not register/leak armUpdater)
       safeTimeout(() => {
-        showCenteredOverlay(options.message);
-      }, 700);
-    }, 950);
+        runPlacementCompletion();
+        safeTimeout(() => {
+          showCenteredOverlay(options.message);
+        }, 700);
+      }, 950);
+    }
   }
 
   // ── Arm return to idle (smooth 0.6s spring eased) ────────────────────────
@@ -518,9 +565,10 @@ export function setupCutscene(ctx, options = {}) {
         }
         const uIdx = ctx.updaters.indexOf(returnUpdater);
         if (uIdx !== -1) ctx.updaters.splice(uIdx, 1);
+        activeUpdaters.delete(returnUpdater);
       }
     };
-    ctx.addUpdater(returnUpdater);
+    addCutsceneUpdater(returnUpdater);
   }
 
   // ── 5. Instanced Hearts Particle Burst (Zero extra draw calls per particle) ─
@@ -569,8 +617,7 @@ export function setupCutscene(ctx, options = {}) {
 
     const heartsUpdater = (dt) => {
       if (!activeHeartsMesh || heartParticles.length === 0) {
-        const uIdx = ctx.updaters.indexOf(heartsUpdater);
-        if (uIdx !== -1) ctx.updaters.splice(uIdx, 1);
+        removeCutsceneUpdater(heartsUpdater);
         return;
       }
 
@@ -609,12 +656,11 @@ export function setupCutscene(ctx, options = {}) {
         mesh.dispose();
         if (activeHeartsMesh === mesh) activeHeartsMesh = null;
         heartParticles = [];
-        const uIdx = ctx.updaters.indexOf(heartsUpdater);
-        if (uIdx !== -1) ctx.updaters.splice(uIdx, 1);
+        removeCutsceneUpdater(heartsUpdater);
       }
     };
 
-    ctx.addUpdater(heartsUpdater);
+    addCutsceneUpdater(heartsUpdater);
   }
 
   // ── 6. Centered Romantic Days Counter Overlay ─────────────────────────────
@@ -940,7 +986,7 @@ export function setupCutscene(ctx, options = {}) {
     activeOverlay = overlay;
 
     // ── Count-up animation ──────────────────────────────────────────────────
-    let animId = null;
+    cancelCountUpAnim();
     const animDuration = 1800;
     const animStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
@@ -952,14 +998,15 @@ export function setupCutscene(ctx, options = {}) {
       const currentVal = Math.round(ease * totalDays);
       countNum.textContent = currentVal.toLocaleString();
       if (progress >= 1.0) {
+        activeCountUpAnimId = null;
         dots.style.opacity = '0';
         dots.style.transition = 'opacity 0.4s ease';
       } else if (typeof requestAnimationFrame !== 'undefined') {
-        animId = requestAnimationFrame(tick);
+        activeCountUpAnimId = requestAnimationFrame(tick);
       }
     }
     if (typeof requestAnimationFrame !== 'undefined') {
-      animId = requestAnimationFrame(tick);
+      activeCountUpAnimId = requestAnimationFrame(tick);
     } else {
       countNum.textContent = totalDays.toLocaleString();
     }
@@ -973,9 +1020,7 @@ export function setupCutscene(ctx, options = {}) {
     // ── Dismiss ────────────────────────────────────────────────────────────
     function dismiss() {
       cleanupDismiss();
-      if (animId && typeof cancelAnimationFrame !== 'undefined') {
-        cancelAnimationFrame(animId);
-      }
+      cancelCountUpAnim();
       overlay.style.opacity = '0';
       card.style.transform = 'scale(0.88) translateY(20px)';
 
@@ -986,10 +1031,13 @@ export function setupCutscene(ctx, options = {}) {
     }
 
     const onPointerDownDismiss = (e) => {
-      e.stopPropagation();
+      e?.preventDefault?.();
+      e?.stopPropagation?.();
       dismiss();
     };
-    const onKeyDownDismiss = () => {
+    const onKeyDownDismiss = (e) => {
+      e?.preventDefault?.();
+      e?.stopPropagation?.();
       dismiss();
     };
 
@@ -1014,6 +1062,13 @@ export function setupCutscene(ctx, options = {}) {
   function replayFromDone() {
     if (state !== 'done' && state !== 'running') return;
 
+    clearAllTimers();
+    clearAllUpdaters();
+    cancelCountUpAnim();
+    if (ctx.pacing?.setProfile) {
+      ctx.pacing.setProfile(null);
+    }
+
     // Dismiss overlay if still visible.
     if (activeOverlay && activeOverlay.parentNode) {
       activeOverlay.parentNode.removeChild(activeOverlay);
@@ -1032,6 +1087,8 @@ export function setupCutscene(ctx, options = {}) {
 
     // Return block from jengaGroup back to rightArmPivot.
     returnBlockToHand();
+    const restoredHeld = getHeldBlock();
+    if (restoredHeld) restoredHeld.visible = true;
 
     // Reset arm pose and position.
     const armPivot = getArmPivot();
@@ -1083,6 +1140,14 @@ export function setupCutscene(ctx, options = {}) {
   // ── 8. Full Disposer ──────────────────────────────────────────────────────
   ctx.addDisposer?.(() => {
     clearAllTimers();
+    clearAllUpdaters();
+    cancelCountUpAnim();
+    if (ctx.pacing?.setProfile) {
+      ctx.pacing.setProfile(null);
+    }
+    const heldBlock = getHeldBlock();
+    if (heldBlock) heldBlock.visible = true;
+
     isPlaying = false;
     state = 'idle';
     activeTimers.length = 0;
@@ -1092,6 +1157,13 @@ export function setupCutscene(ctx, options = {}) {
     if (activeOverlay && activeOverlay.parentNode) {
       activeOverlay.parentNode.removeChild(activeOverlay);
       activeOverlay = null;
+    }
+
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const styleEl = document.getElementById('ilu-overlay-styles');
+      if (styleEl && styleEl.parentNode) {
+        styleEl.parentNode.removeChild(styleEl);
+      }
     }
 
     if (activeHeartsMesh) {

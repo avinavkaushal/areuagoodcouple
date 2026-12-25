@@ -4,11 +4,7 @@ function isOverlayCoveringCanvas() {
   if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return false;
   // 1. Photo frame overlay
   if (document.querySelector('.interactive-photo-overlay')) return true;
-  // 2. Secret gateway PIN modal
-  if (document.querySelector('.pin-digit')) return true;
-  // 3. Settings modal or generic modal dialog
-  if (document.querySelector('[role="dialog"]') || document.querySelector('[aria-modal="true"]')) return true;
-  // 4. Centered romantic cutscene counter overlay
+  // 2. Centered romantic cutscene counter overlay
   if (document.querySelector('.ilu-centered-overlay')) return true;
   return false;
 }
@@ -20,6 +16,7 @@ export function setupPacing(ctx) {
   let customTargetFps = null;
   let frameInterval = 1000 / 60; // ms
   let lastRenderTime = 0;
+  let lastFpsSampleTime = 0;
   let realFps = 60;
   let frameCpuMs = 0;
 
@@ -54,10 +51,16 @@ export function setupPacing(ctx) {
   function setProfile(newProfile) {
     if (forcedProfile && newProfile !== forcedProfile) return;
     if (profile !== newProfile) {
-      const prevProfile = profile;
       profile = newProfile;
-      if (newProfile === 'active' && !ctx.thermalGovernorState?.inSafeMode) {
+      if (
+        newProfile === 'active' &&
+        !(ctx.thermalGovernorState?.throttleTier > 0) &&
+        !ctx.thermalGovernorState?.inSafeMode
+      ) {
         customTargetFps = null;
+      }
+      if (newProfile === 'active') {
+        lastFpsSampleTime = performance.now();
       }
       updateTargetInterval();
     }
@@ -201,6 +204,7 @@ export function setupPacing(ctx) {
     const now = performance.now();
     if (lastRenderTime === 0) {
       lastRenderTime = now;
+      lastFpsSampleTime = now;
       return true;
     }
 
@@ -209,6 +213,12 @@ export function setupPacing(ctx) {
     if (elapsed >= frameInterval - 1.5) {
       // Prevent time drift while avoiding double-renders
       lastRenderTime = now - Math.min(Math.max(0, elapsed - frameInterval), frameInterval * 0.5);
+      const fpsDelta = now - lastFpsSampleTime;
+      if (fpsDelta > 0 && fpsDelta < 2000) {
+        const instantFps = Math.min(240, 1000 / fpsDelta);
+        realFps = realFps * 0.85 + instantFps * 0.15;
+      }
+      lastFpsSampleTime = now;
       return true;
     }
     return false;

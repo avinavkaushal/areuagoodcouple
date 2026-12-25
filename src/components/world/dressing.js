@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makeContactShadowTexture, makeGlowSpriteTexture, makeBollardTexture, createBangalorePlateTexture, createPlateGeometry } from './textures.js';
+import { makeFabricWeaveMaps } from './pbrTextures.js';
 import { mergeStaticByMaterial } from './merge.js';
 
 // Module-level reusable matrix/vector objects (Zero per-frame allocations)
@@ -151,9 +153,8 @@ export function setupDressing(ctx) {
   const glassMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.45, roughness: 0.1 });
   const tailLightMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.8 });
   const headLightMat = new THREE.MeshStandardMaterial({ color: 0xffedd5, emissive: 0xffedd5, emissiveIntensity: 2.0 });
-  const whitePlateMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
 
-  disposables.push(chromeMat, blackRubberMat, darkMetalMat, woodMat, glassMat, tailLightMat, headLightMat, whitePlateMat);
+  disposables.push(chromeMat, blackRubberMat, darkMetalMat, woodMat, glassMat, tailLightMat, headLightMat);
 
   if (ctx.emissiveMaterials) {
     ctx.emissiveMaterials.push(
@@ -179,7 +180,7 @@ export function setupDressing(ctx) {
   function makeParkedMotorcycle(cfg) {
     const moto = new THREE.Group();
     moto.name = 'parkedMotorcycle';
-    moto.position.set(cfg.x, -0.19, cfg.z);
+    moto.position.set(cfg.x, -0.12, cfg.z);
     moto.rotation.y = cfg.rotY;
 
     const motoPaintMat = new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.4, metalness: 0.3 });
@@ -225,7 +226,7 @@ export function setupDressing(ctx) {
     frame.position.set(0, 0.45, 0);
     moto.add(frame);
 
-    const seatGeo = new THREE.BoxGeometry(0.55, 0.10, 0.22);
+    const seatGeo = new RoundedBoxGeometry(0.58, 0.11, 0.24, 3, 0.032);
     const seat = new THREE.Mesh(seatGeo, darkMetalMat);
     seat.position.set(-0.25, 0.62, 0);
     moto.add(seat);
@@ -236,13 +237,26 @@ export function setupDressing(ctx) {
     handle.rotation.x = Math.PI / 2;
     moto.add(handle);
 
-    const mHeadL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.10), darkMetalMat);
+    const mHeadGeo = new RoundedBoxGeometry(0.06, 0.055, 0.105, 2, 0.015);
+    const mHeadL = new THREE.Mesh(mHeadGeo, darkMetalMat);
     mHeadL.position.set(0.40, 1.02, -0.28);
     moto.add(mHeadL);
 
-    const mHeadR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.10), darkMetalMat);
+    const mHeadR = new THREE.Mesh(mHeadGeo, darkMetalMat);
     mHeadR.position.set(0.40, 1.02, 0.28);
     moto.add(mHeadR);
+
+    // Tiny metallic mirror glass faces on rear side of handlebar mirrors
+    const mFaceGeo = new THREE.PlaneGeometry(0.08, 0.04);
+    const mFaceL = new THREE.Mesh(mFaceGeo, chromeMat);
+    mFaceL.position.set(0.369, 1.02, -0.28);
+    mFaceL.rotation.y = -Math.PI / 2;
+    moto.add(mFaceL);
+
+    const mFaceR = new THREE.Mesh(mFaceGeo, chromeMat);
+    mFaceR.position.set(0.369, 1.02, 0.28);
+    mFaceR.rotation.y = -Math.PI / 2;
+    moto.add(mFaceR);
 
     const engCore = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.26, 0.24), darkMetalMat);
     engCore.position.set(0.08, 0.40, 0);
@@ -281,10 +295,15 @@ export function setupDressing(ctx) {
     plateHolder.position.set(-1.02, 0.46, 0);
     moto.add(plateHolder);
 
-    // 3. Painted fuel tank
-    const tank = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.28), motoPaintMat);
+    // 3. Sculpted painted fuel tank & rounded front apron/fairing
+    const tank = new THREE.Mesh(new RoundedBoxGeometry(0.56, 0.22, 0.30, 3, 0.05), motoPaintMat);
     tank.position.set(0.18, 0.68, 0);
     moto.add(tank);
+
+    const frontApron = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.32, 0.28, 3, 0.042), motoPaintMat);
+    frontApron.position.set(0.58, 0.67, 0);
+    frontApron.rotation.z = -0.28;
+    moto.add(frontApron);
 
     // 4. Tinted windscreen
     const windscreen = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.18, 0.22), glassMat);
@@ -573,10 +592,12 @@ export function setupDressing(ctx) {
     return car;
   }
 
+  // Parked cars along the far road edge (clear of eastbound tuktuk #0 lane [5.75, 7.05],
+  // westbound bus #2 shifted to z = 22.8, far curb z = 26.89, bollards, zebra crossing, and park gate at x = 20.5).
   // Car 1 (White Maruti 800 / Swift style, active from Q0)
-  const car1 = makeParkedCar(-14.5, 5.35, 0.04, 0xf1f5f9, 0, 'KA 01 MA 2024');
+  const car1 = makeParkedCar(-14.5, 25.88, Math.PI, 0xf1f5f9, 0, 'KA 01 MA 2024');
   // Car 2 (Crimson Indian sedan, active from Q2)
-  const car2 = makeParkedCar(25.0, 5.35, -0.03, 0x991b1b, 2, 'KA 03 NB 5678');
+  const car2 = makeParkedCar(25.0, 25.88, Math.PI, 0x991b1b, 2, 'KA 03 NB 5678');
 
   // -------------------------------------------------------------
   // 4. BOLLARDS WITH REFLECTIVE HAZARD STRIPES (Along near curb & far curb)
@@ -608,7 +629,7 @@ export function setupDressing(ctx) {
     { x: 17.5, z: 27.02, minQ: 1 },  // east of zebra crossing landing
     { x: 23.0, z: 27.02, minQ: 2 },  // outside park promenade
     { x: 28.0, z: 27.02, minQ: 3 }   // outside park promenade
-  ];
+  ].sort((a, b) => a.minQ - b.minQ);
 
   const bollardTex = makeBollardTexture();
   const bollardGeo = new THREE.CylinderGeometry(0.09, 0.10, 0.74, 16);
@@ -639,7 +660,18 @@ export function setupDressing(ctx) {
   // 5. MUNICIPAL DUSTBINS (Green & Blue dry/wet waste bins across the street & park)
   // -------------------------------------------------------------
   const binGeo = new THREE.CylinderGeometry(0.20, 0.18, 0.70, 14);
-  const binRimGeo = new THREE.CylinderGeometry(0.22, 0.21, 0.08, 14);
+  // Recessed lid collar profile (outer lip + recessed inner well) in 1 geometry
+  const binRimGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(0.135, 0.015),
+    new THREE.Vector2(0.165, 0.015),
+    new THREE.Vector2(0.178, 0.040),
+    new THREE.Vector2(0.220, 0.040),
+    new THREE.Vector2(0.222, 0.005),
+    new THREE.Vector2(0.212, -0.040),
+    new THREE.Vector2(0.192, -0.040),
+    new THREE.Vector2(0.192, 0.020),
+    new THREE.Vector2(0.135, 0.015)
+  ], 14);
   const binGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.6 });
   const binBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.6 });
   const binRimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.5 });
@@ -648,7 +680,7 @@ export function setupDressing(ctx) {
   // Distributed "here and there" along near and far sidewalks, shop fronts, and park entrance
   const greenBinSpots = [
     { x: -3.8, z: 3.7, minQ: 0 },  // near Tribal Brew Cafe left
-    { x: 22.8, z: 30.7, minQ: 0 }, // park entrance right side
+    { x: 22.8, z: 29.95, minQ: 0 }, // park entrance right side (clear of wall/pillar)
     { x: 6.2, z: 3.6, minQ: 1 },   // near MedPlus Pharmacy
     { x: 18.0, z: 3.6, minQ: 1 },  // near sidewalk east of crossing
     { x: -8.5, z: 29.8, minQ: 1 }, // far sidewalk near Bengaluru Books
@@ -658,7 +690,7 @@ export function setupDressing(ctx) {
 
   const blueBinSpots = [
     { x: 3.8, z: 3.7, minQ: 0 },   // near Tribal Brew Cafe right
-    { x: 18.2, z: 30.7, minQ: 0 }, // park entrance left side
+    { x: 18.2, z: 29.95, minQ: 0 }, // park entrance left side (clear of wall/pillar)
     { x: -10.5, z: 2.65, minQ: 1 }, // alley west of cafe
     { x: 10.9, z: 3.6, minQ: 1 },   // near curbside east of cafe
     { x: 3.5, z: 29.8, minQ: 1 },  // far sidewalk near Ramaiah Arcade
@@ -723,7 +755,7 @@ export function setupDressing(ctx) {
   // 6. TEA STALL CART / CHAI TAPRI (at X = -9.2, Z = 2.80 - curbside sidewalk)
   // -------------------------------------------------------------
   const teaCartGroup = new THREE.Group();
-  teaCartGroup.position.set(-9.2, -0.19, 2.80);
+  teaCartGroup.position.set(-9.2, -0.12, 2.80);
 
   // Wooden cart counter
   const teaCounter = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.78, 0.85), woodMat);
@@ -737,28 +769,113 @@ export function setupDressing(ctx) {
     teaCartGroup.add(p);
   }
 
-  const tarpMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.85 });
+  // Arched/draped tarp canopy using subdivided PlaneGeometry + fabric weave PBR maps
+  const fabricMaps = makeFabricWeaveMaps({ size: 256, repeat: [4, 2], strength: 1.25 });
+  const tarpMat = new THREE.MeshStandardMaterial({
+    color: 0x0284c7,
+    roughness: 0.88,
+    normalMap: fabricMaps.normalMap || null,
+    normalScale: new THREE.Vector2(0.4, 0.4),
+    roughnessMap: fabricMaps.roughnessMap || null,
+    side: THREE.DoubleSide
+  });
   disposables.push(tarpMat);
-  const teaTarp = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.06, 1.05), tarpMat);
-  teaTarp.position.set(0, 2.05, 0);
+  const tarpGeo = new THREE.PlaneGeometry(1.74, 1.14, 12, 6);
+  tarpGeo.rotateX(-Math.PI / 2);
+  const tPos = tarpGeo.attributes.position;
+  for (let i = 0; i < tPos.count; i++) {
+    const px = tPos.getX(i);
+    const pz = tPos.getZ(i);
+    // Gentle arch along Z with subtle side drape and slight sag between poles
+    const zNorm = pz / 0.57;
+    const arch = (1 - zNorm * zNorm) * 0.14;
+    const xNorm = px / 0.87;
+    const sag = -0.025 * Math.cos(xNorm * Math.PI * 0.5) * Math.abs(zNorm);
+    const eaveDip = Math.abs(zNorm) > 0.85 ? -0.04 : 0;
+    tPos.setY(i, arch + sag + eaveDip);
+  }
+  tarpGeo.computeVertexNormals();
+  disposables.push(tarpGeo);
+  const teaTarp = new THREE.Mesh(tarpGeo, tarpMat);
+  teaTarp.position.set(0, 2.02, 0);
   teaCartGroup.add(teaTarp);
 
-  // Spoke wheels on cart
-  const cartWheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.06, 16);
-  disposables.push(cartWheelGeo);
-  for (const wz of [-0.44, 0.44]) {
-    const w = new THREE.Mesh(cartWheelGeo, darkMetalMat);
-    w.rotation.x = Math.PI / 2;
-    w.position.set(0, 0.32, wz);
-    teaCartGroup.add(w);
+  // Spoked wheels on carts (outer dark rim + chrome hub & 6 thin spokes)
+  const cartWheelGeo = new THREE.TorusGeometry(0.295, 0.025, 8, 18);
+  const cartHubGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.072, 10);
+  const cartSpokeGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.57, 6);
+  disposables.push(cartWheelGeo, cartHubGeo, cartSpokeGeo);
+
+  function addSpokedCartWheel(parent, wx, wy, wz) {
+    const rim = new THREE.Mesh(cartWheelGeo, darkMetalMat);
+    rim.position.set(wx, wy, wz);
+    parent.add(rim);
+
+    const hub = new THREE.Mesh(cartHubGeo, chromeMat);
+    hub.rotation.x = Math.PI / 2;
+    hub.position.set(wx, wy, wz);
+    parent.add(hub);
+
+    for (let s = 0; s < 3; s++) {
+      const spoke = new THREE.Mesh(cartSpokeGeo, chromeMat);
+      spoke.position.set(wx, wy, wz);
+      spoke.rotation.z = (s * Math.PI) / 3;
+      parent.add(spoke);
+    }
   }
 
-  // Brass tea kettle with warm glowing stove
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.8 });
+  for (const wz of [-0.44, 0.44]) {
+    addSpokedCartWheel(teaCartGroup, 0, 0.32, wz);
+  }
+
+  // Sculpted brass chai kettle (Lathe body + lid + spout + handle) & stainless thermos
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.28, metalness: 0.82 });
   disposables.push(brassMat);
-  const kettle = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.28, 12), brassMat);
-  kettle.position.set(-0.35, 0.98, 0.1);
+  const kettleLatheGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(0.001, 0.0),
+    new THREE.Vector2(0.145, 0.0),
+    new THREE.Vector2(0.165, 0.06),
+    new THREE.Vector2(0.155, 0.16),
+    new THREE.Vector2(0.105, 0.23),
+    new THREE.Vector2(0.088, 0.245),
+    new THREE.Vector2(0.095, 0.262),
+    new THREE.Vector2(0.022, 0.295),
+    new THREE.Vector2(0.001, 0.305)
+  ], 14);
+  disposables.push(kettleLatheGeo);
+  const kettle = new THREE.Mesh(kettleLatheGeo, brassMat);
+  kettle.position.set(-0.35, 0.90, 0.1);
   teaCartGroup.add(kettle);
+
+  const kettleSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.028, 0.14, 8), brassMat);
+  kettleSpout.position.set(-0.20, 1.07, 0.1);
+  kettleSpout.rotation.z = -0.78;
+  teaCartGroup.add(kettleSpout);
+
+  const kettleHandle = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.012, 6, 12, Math.PI), darkMetalMat);
+  kettleHandle.position.set(-0.35, 1.15, 0.1);
+  teaCartGroup.add(kettleHandle);
+
+  // Metallic thermos flask next to the kettle
+  const thermosBody = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.065, 0.28, 12), chromeMat);
+  thermosBody.position.set(0.06, 1.01, -0.14);
+  teaCartGroup.add(thermosBody);
+  const thermosCap = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.062, 0.055, 12), darkMetalMat);
+  thermosCap.position.set(0.06, 1.175, -0.14);
+  teaCartGroup.add(thermosCap);
+
+  // Stacked paper chai cups on counter
+  const paperCupMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.75 });
+  disposables.push(paperCupMat);
+  const stackCupGeo = new THREE.CylinderGeometry(0.036, 0.026, 0.075, 10);
+  disposables.push(stackCupGeo);
+  for (const [sx, sz, count] of [[0.38, 0.18, 4], [0.49, 0.18, 3], [0.43, 0.07, 2]]) {
+    for (let c = 0; c < count; c++) {
+      const cup = new THREE.Mesh(stackCupGeo, paperCupMat);
+      cup.position.set(sx, 0.908 + c * 0.024, sz);
+      teaCartGroup.add(cup);
+    }
+  }
 
   // Warm glowing stove element
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
@@ -793,44 +910,130 @@ export function setupDressing(ctx) {
   // 8. FRUIT CART / THELA (at X = -12.5, Z = 2.80 - curbside sidewalk)
   // -------------------------------------------------------------
   const fruitCartGroup = new THREE.Group();
-  fruitCartGroup.position.set(-12.5, -0.19, 2.80);
+  fruitCartGroup.position.set(-12.5, -0.12, 2.80);
 
   const fruitCartBed = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.95), woodMat);
   fruitCartBed.position.set(0, 0.62, 0);
   fruitCartGroup.add(fruitCartBed);
 
-  // 4 Wheels & frame
+  // 4 Spoked Wheels
   for (const [wx, wz] of [[-0.65, -0.48], [-0.65, 0.48], [0.65, -0.48], [0.65, 0.48]]) {
-    const w = new THREE.Mesh(cartWheelGeo, darkMetalMat);
-    w.rotation.x = Math.PI / 2;
-    w.position.set(wx, 0.32, wz);
-    fruitCartGroup.add(w);
+    addSpokedCartWheel(fruitCartGroup, wx, 0.32, wz);
   }
 
-  // Fruit pyramids: Bananas (yellow), Mangoes (orange), Apples (green/red)
-  const fruitMatY = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
-  const fruitMatO = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.6 });
-  const fruitMatG = new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.6 });
-  disposables.push(fruitMatY, fruitMatO, fruitMatG);
-
-  const fruitGeo = new THREE.DodecahedronGeometry(0.085, 0);
-  disposables.push(fruitGeo);
-
-  // Instanced clusters of fruits on cart bed
-  const fruitCartsCount = 24;
-  const fruitMesh = new THREE.InstancedMesh(fruitGeo, fruitMatO, fruitCartsCount);
-  let fIdx = 0;
-  for (let fx = -0.55; fx <= 0.55; fx += 0.18) {
-    for (let fz = -0.32; fz <= 0.32; fz += 0.18) {
-      if (fIdx < fruitCartsCount) {
-        _pos.set(fx, 0.74 + (fIdx % 3) * 0.05, fz);
-        _quat.identity();
-        _mat.compose(_pos, _quat, _scale);
-        fruitMesh.setMatrixAt(fIdx++, _mat);
-      }
+  // Slatted wood cart rails & corner posts
+  for (const [px, pz] of [[-0.76, -0.44], [-0.76, 0.44], [0.76, -0.44], [0.76, 0.44]]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.28, 0.055), woodMat);
+    post.position.set(px, 0.78, pz);
+    fruitCartGroup.add(post);
+  }
+  for (const ry of [0.75, 0.87]) {
+    for (const sz of [-0.44, 0.44]) {
+      const slatX = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.05, 0.03), woodMat);
+      slatX.position.set(0, ry, sz);
+      fruitCartGroup.add(slatX);
+    }
+    for (const sx of [-0.76, 0.76]) {
+      const slatZ = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.90), woodMat);
+      slatZ.position.set(sx, ry, 0);
+      fruitCartGroup.add(slatZ);
     }
   }
+
+  // Subtle push-handle bar on one end
+  const handleArmGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.36, 8);
+  for (const hz of [-0.34, 0.34]) {
+    const arm = new THREE.Mesh(handleArmGeo, darkMetalMat);
+    arm.position.set(0.92, 0.82, hz);
+    arm.rotation.z = -1.18;
+    fruitCartGroup.add(arm);
+  }
+  const pushBar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.74, 8), darkMetalMat);
+  pushBar.position.set(1.08, 0.89, 0);
+  pushBar.rotation.x = Math.PI / 2;
+  fruitCartGroup.add(pushBar);
+
+  // Fruit pyramids: multi-color instanceColor (yellow bananas, orange mangoes, red/green apples)
+  // vertexColors stays false so MeshStandardMaterial multiplies cleanly by instanceColor
+  const fruitMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.54 });
+  disposables.push(fruitMat);
+
+  const fruitGeo = new THREE.DodecahedronGeometry(0.082, 1);
+  disposables.push(fruitGeo);
+
+  const fruitCount = 36;
+  const fruitMesh = new THREE.InstancedMesh(fruitGeo, fruitMat, fruitCount);
+  const _fruitColor = new THREE.Color();
+  const _fruitEuler = new THREE.Euler();
+  const bananaColors = [0xfacc15, 0xeab308, 0xfde047];
+  const mangoColors = [0xf97316, 0xfb923c, 0xf59e0b];
+  const appleColors = [0xdc2626, 0xef4444, 0x65a30d, 0x84cc16];
+  let fIdx = 0;
+
+  // 3 mounds along X: bananas (left), mangoes (center), red/green apples (right)
+  const mounds = [
+    { cx: -0.46, type: 'banana' },
+    { cx: 0.0, type: 'mango' },
+    { cx: 0.46, type: 'apple' }
+  ];
+  mounds.forEach((m) => {
+    // Bottom layer (3x3 = 9), upper crown (3 fruits in triangle) = 12 per mound * 3 = 36
+    for (let lx = -1; lx <= 1; lx++) {
+      for (let lz = -1; lz <= 1; lz++) {
+        if (fIdx >= fruitCount) break;
+        const fx = m.cx + lx * 0.145;
+        const fz = lz * 0.20 + (lx === 0 ? 0.02 : -0.01);
+        const fy = 0.725 + (lx === 0 && lz === 0 ? 0.025 : 0);
+        _pos.set(fx, fy, fz);
+        if (m.type === 'banana') {
+          _fruitEuler.set(0.15, (fIdx % 3) * 0.4, 0.25);
+          _quat.setFromEuler(_fruitEuler);
+          _scale.set(1.45, 0.55, 0.62);
+          _fruitColor.setHex(bananaColors[fIdx % bananaColors.length]);
+        } else if (m.type === 'mango') {
+          _fruitEuler.set(0.1, fIdx * 0.6, 0.18);
+          _quat.setFromEuler(_fruitEuler);
+          _scale.set(1.18, 0.86, 0.92);
+          _fruitColor.setHex(mangoColors[fIdx % mangoColors.length]);
+        } else {
+          _quat.identity();
+          _scale.set(0.95, 0.92, 0.95);
+          _fruitColor.setHex(appleColors[fIdx % appleColors.length]);
+        }
+        _mat.compose(_pos, _quat, _scale);
+        fruitMesh.setMatrixAt(fIdx, _mat);
+        fruitMesh.setColorAt(fIdx, _fruitColor);
+        fIdx++;
+      }
+    }
+    const crownOffsets = [[-0.075, -0.06], [0.075, -0.06], [0.0, 0.09]];
+    crownOffsets.forEach(([ox, oz]) => {
+      if (fIdx >= fruitCount) return;
+      _pos.set(m.cx + ox, 0.835, oz);
+      if (m.type === 'banana') {
+        _fruitEuler.set(0.1, fIdx * 0.5, -0.2);
+        _quat.setFromEuler(_fruitEuler);
+        _scale.set(1.45, 0.55, 0.62);
+        _fruitColor.setHex(bananaColors[fIdx % bananaColors.length]);
+      } else if (m.type === 'mango') {
+        _fruitEuler.set(0.15, fIdx * 0.4, 0.1);
+        _quat.setFromEuler(_fruitEuler);
+        _scale.set(1.18, 0.86, 0.92);
+        _fruitColor.setHex(mangoColors[fIdx % mangoColors.length]);
+      } else {
+        _quat.identity();
+        _scale.set(0.95, 0.92, 0.95);
+        _fruitColor.setHex(appleColors[fIdx % appleColors.length]);
+      }
+      _mat.compose(_pos, _quat, _scale);
+      fruitMesh.setMatrixAt(fIdx, _mat);
+      fruitMesh.setColorAt(fIdx, _fruitColor);
+      fIdx++;
+    });
+  });
+  _scale.set(1, 1, 1);
   fruitMesh.instanceMatrix.needsUpdate = true;
+  if (fruitMesh.instanceColor) fruitMesh.instanceColor.needsUpdate = true;
   fruitCartGroup.add(fruitMesh);
 
   const fruitShadow = makeBlobShadow(2.1, 1.4, -12.5, 2.80, 0, 0.55);
@@ -1033,6 +1236,8 @@ export function setupDressing(ctx) {
   polesMesh.instanceMatrix.needsUpdate = true;
   armsMesh.instanceMatrix.needsUpdate = true;
   dressingGroup.add(polesMesh);
+  dressingGroup.add(armsMesh);
+  disposables.push(polesMesh, armsMesh);
   dressingShadowsMesh.count = shadowEntries.length;
   dressingShadowsMesh.instanceMatrix.needsUpdate = true;
 

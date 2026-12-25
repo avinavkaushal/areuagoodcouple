@@ -5,6 +5,7 @@
 // Exposes ctx.frames.setPhotos(urls) with leak-free disposal; never revokes app-owned blob URLs.
 
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export function setupFrames(ctx, options = {}) {
   const { scene, camera, controls, root, renderer } = ctx;
@@ -16,11 +17,62 @@ export function setupFrames(ctx, options = {}) {
   const createdTextures = [];
   const activeUserTextures = []; // Textures owned by loaded photos to dispose on setPhotos
   let activeOverlay = null;
+  let overlayRemoveTimeout = null;
+  let overlayRemovingEl = null;
+  let activeZoomUpdater = null;
+  let activeRestoreUpdater = null;
+  let savedControlsEnabled = null;
   let restoreCamPos = null;
   let restoreTarget = null;
   let isZooming = false;
+  let loadGeneration = 0;
+  let disposed = false;
   let currentPhotosList = [];
   const warnedUrls = new Set();
+
+  function cancelCameraTransition() {
+    if (activeZoomUpdater) {
+      const idx = ctx.updaters.indexOf(activeZoomUpdater);
+      if (idx !== -1) ctx.updaters.splice(idx, 1);
+      activeZoomUpdater = null;
+    }
+    if (activeRestoreUpdater) {
+      const idx = ctx.updaters.indexOf(activeRestoreUpdater);
+      if (idx !== -1) ctx.updaters.splice(idx, 1);
+      activeRestoreUpdater = null;
+    }
+    isZooming = false;
+    if (controls && savedControlsEnabled !== null) {
+      if (ctx.mode === 'orbit' && !disposed) {
+        controls.enabled = savedControlsEnabled;
+      }
+      savedControlsEnabled = null;
+    }
+  }
+
+  function cancelOverlayRemoveTimeout() {
+    if (overlayRemoveTimeout !== null) {
+      clearTimeout(overlayRemoveTimeout);
+      overlayRemoveTimeout = null;
+    }
+    if (overlayRemovingEl && overlayRemovingEl.parentNode) {
+      overlayRemovingEl.parentNode.removeChild(overlayRemovingEl);
+    }
+    overlayRemovingEl = null;
+  }
+
+  function disposeTrackedTexture(tex) {
+    if (!tex) return;
+    const uIdx = activeUserTextures.indexOf(tex);
+    if (uIdx !== -1) activeUserTextures.splice(uIdx, 1);
+    const cIdx = createdTextures.indexOf(tex);
+    if (cIdx !== -1) createdTextures.splice(cIdx, 1);
+    try {
+      tex.dispose?.();
+    } catch {
+      // ignore
+    }
+  }
 
   const maxAnisotropy = renderer?.capabilities?.getMaxAnisotropy?.() || 8;
 
@@ -53,22 +105,32 @@ export function setupFrames(ctx, options = {}) {
   const totalFrames = framePlacements.length; // 6 frames
 
   // Shared Geometries & Materials across frames to minimize draw calls
-  const frameBorderGeo = new THREE.BoxGeometry(FRAME_W, FRAME_H, FRAME_D);
+  const frameBorderGeo = new RoundedBoxGeometry(FRAME_W, FRAME_H, FRAME_D, 2, 0.008);
   disposables.push(frameBorderGeo);
 
   const frameWoodMat = new THREE.MeshStandardMaterial({
-    color: 0x18181b, // Sleek black frame
-    roughness: 0.35,
-    metalness: 0.2
+    color: 0x18181b, // Sleek matte-satin black molding
+    roughness: 0.34,
+    metalness: 0.22
   });
   disposables.push(frameWoodMat);
+
+  const frameLinerGeo = new THREE.PlaneGeometry(PHOTO_W + 0.014, PHOTO_H + 0.014);
+  disposables.push(frameLinerGeo);
+
+  const frameLinerMat = new THREE.MeshStandardMaterial({
+    color: 0xb08a57, // Subtle warm brass inner mat fillet
+    roughness: 0.32,
+    metalness: 0.75
+  });
+  disposables.push(frameLinerMat);
 
   const matBoardGeo = new THREE.PlaneGeometry(MAT_W, MAT_H);
   disposables.push(matBoardGeo);
 
   const matBoardMat = new THREE.MeshStandardMaterial({
-    color: 0xfdfdfd,
-    roughness: 0.6
+    color: 0xf7f2e8, // Warm archival cotton mat board
+    roughness: 0.78
   });
   disposables.push(matBoardMat);
 
@@ -318,10 +380,17 @@ export function setupFrames(ctx, options = {}) {
     matMesh.receiveShadow = true;
     frameGrp.add(matMesh);
 
-    // 3. Photo Plane Texture
+    // 2.5. Warm brass inner mat fillet
+    const linerMesh = new THREE.Mesh(frameLinerGeo, frameLinerMat);
+    linerMesh.position.z = FRAME_D / 2 + 0.003;
+    linerMesh.castShadow = false;
+    linerMesh.receiveShadow = true;
+    frameGrp.add(linerMesh);
+
+    // 3. Photo Plane Texture (satin gallery-glass finish)
     const photoMat = new THREE.MeshStandardMaterial({
-      roughness: 0.35,
-      metalness: 0.05
+      roughness: 0.22,
+      metalness: 0.08
     });
     disposables.push(photoMat);
     photoMats.push(photoMat);
@@ -400,28 +469,28 @@ export function setupFrames(ctx, options = {}) {
   // setPhotos(urls): loads textures locally, disposes old ones, applies sRGB, cover-fit crop, clamps to 1024 px.
   // Never revokes the blob URLs in the scene code. Load failures: show Warli placeholder, console.warn once. Max 6 photos.
   function setPhotos(rawUrls) {
+    if (disposed) return;
+    const gen = ++loadGeneration;
     const urls = Array.isArray(rawUrls) ? rawUrls.slice(0, 6) : [];
     currentPhotosList = urls;
-
-    // Dispose old user textures before applying new ones
-    while (activeUserTextures.length > 0) {
-      const t = activeUserTextures.pop();
-      try {
-        t?.dispose?.();
-      } catch {
-        // ignore
-      }
-    }
 
     for (let i = 0; i < totalFrames; i++) {
       const url = i < urls.length ? urls[i] : null;
       loadTextureForFrame(url, i, (tex, isUserPhoto) => {
-        if (isUserPhoto) {
+        if (disposed || gen !== loadGeneration) {
+          disposeTrackedTexture(tex);
+          return;
+        }
+        const prevTex = photoMats[i]?.map || null;
+        if (isUserPhoto && tex) {
           activeUserTextures.push(tex);
         }
         if (photoMats[i]) {
           photoMats[i].map = tex;
           photoMats[i].needsUpdate = true;
+        }
+        if (prevTex && prevTex !== tex) {
+          disposeTrackedTexture(prevTex);
         }
       });
     }
@@ -429,9 +498,37 @@ export function setupFrames(ctx, options = {}) {
 
   // Zoom Camera Close to Frame & Open HTML Overlay
   function zoomToPhoto(index) {
-    if (isZooming) return;
+    if (disposed) return;
+    if (ctx.cutscene?.getState?.() === 'running') return;
     const cfg = framePlacements[index];
     if (!cfg) return;
+
+    const walkMode = ctx.player?.getMode?.();
+    const isNonOrbit =
+      ctx.mode === 'walk' ||
+      ctx.mode === 'fly' ||
+      ctx.mode === 'tween_to_walk' ||
+      ctx.mode === 'tween_to_orbit' ||
+      ctx.mode === 'settling_to_orbit' ||
+      ctx.mode === 'leveling_for_preset' ||
+      Boolean(ctx.freecam?.isActive?.()) ||
+      walkMode === 'walk' ||
+      walkMode === 'tween_to_walk' ||
+      walkMode === 'tween_to_orbit';
+
+    if (isNonOrbit) {
+      if (ctx.audio?.playChime) {
+        ctx.audio.playChime();
+      }
+      showPhotoOverlay(index);
+      return;
+    }
+
+    if (isZooming) {
+      cancelCameraTransition();
+    } else if (activeRestoreUpdater) {
+      cancelCameraTransition();
+    }
 
     if (ctx.audio?.playChime) {
       ctx.audio.playChime();
@@ -443,6 +540,11 @@ export function setupFrames(ctx, options = {}) {
     const normal = new THREE.Vector3(0, 0, 1).applyEuler(new THREE.Euler(0, cfg.rotY, 0));
     const targetPos = new THREE.Vector3(cfg.x, cfg.y, cfg.z).add(normal.clone().multiplyScalar(1.2));
     const lookTarget = new THREE.Vector3(cfg.x, cfg.y, cfg.z);
+
+    if (controls) {
+      savedControlsEnabled = controls.enabled;
+      controls.enabled = false;
+    }
 
     isZooming = true;
     let t = 0;
@@ -464,16 +566,18 @@ export function setupFrames(ctx, options = {}) {
       if (p >= 1.0) {
         const uIdx = ctx.updaters.indexOf(zoomUpdater);
         if (uIdx !== -1) ctx.updaters.splice(uIdx, 1);
+        if (activeZoomUpdater === zoomUpdater) activeZoomUpdater = null;
         isZooming = false;
         showPhotoOverlay(index);
       }
     };
+    activeZoomUpdater = zoomUpdater;
     ctx.addUpdater(zoomUpdater);
   }
 
   function showPhotoOverlay(index) {
-    if (typeof document === 'undefined') return;
-    closePhotoOverlay();
+    if (typeof document === 'undefined' || disposed) return;
+    closePhotoOverlay({ skipRestore: true, immediate: true });
 
     const cfg = framePlacements[index];
     const photoUrl = index < currentPhotosList.length ? currentPhotosList[index] : null;
@@ -602,16 +706,34 @@ export function setupFrames(ctx, options = {}) {
     });
   }
 
-  function closePhotoOverlay() {
-    if (!activeOverlay) return;
-    const ov = activeOverlay;
-    activeOverlay = null;
-    ov.style.opacity = '0';
-    setTimeout(() => {
-      if (ov.parentNode) ov.parentNode.removeChild(ov);
-    }, 300);
+  function closePhotoOverlay(opts = {}) {
+    if (activeOverlay) {
+      const ov = activeOverlay;
+      activeOverlay = null;
+      cancelOverlayRemoveTimeout();
+      ov.style.opacity = '0';
+      if (opts.immediate || disposed) {
+        if (ov.parentNode) ov.parentNode.removeChild(ov);
+      } else {
+        overlayRemovingEl = ov;
+        overlayRemoveTimeout = setTimeout(() => {
+          overlayRemoveTimeout = null;
+          if (ov.parentNode) ov.parentNode.removeChild(ov);
+          if (overlayRemovingEl === ov) overlayRemovingEl = null;
+        }, 300);
+      }
+    }
 
-    if (restoreCamPos && restoreTarget) {
+    if (opts.skipRestore) return;
+
+    if (!disposed && restoreCamPos && restoreTarget) {
+      const prevSavedEnabled = savedControlsEnabled;
+      cancelCameraTransition();
+      if (controls) {
+        savedControlsEnabled = prevSavedEnabled !== null ? prevSavedEnabled : controls.enabled;
+        controls.enabled = false;
+      }
+
       let t = 0;
       const duration = 0.7;
       const startPos = camera.position.clone();
@@ -633,11 +755,24 @@ export function setupFrames(ctx, options = {}) {
         if (p >= 1.0) {
           const uIdx = ctx.updaters.indexOf(restoreUpdater);
           if (uIdx !== -1) ctx.updaters.splice(uIdx, 1);
+          if (activeRestoreUpdater === restoreUpdater) activeRestoreUpdater = null;
           restoreCamPos = null;
           restoreTarget = null;
+          if (controls && savedControlsEnabled !== null) {
+            if (ctx.mode === 'orbit' && !disposed) {
+              controls.enabled = savedControlsEnabled;
+            }
+            savedControlsEnabled = null;
+          }
         }
       };
+      activeRestoreUpdater = restoreUpdater;
       ctx.addUpdater(restoreUpdater);
+    } else if (savedControlsEnabled !== null) {
+      if (controls && ctx.mode === 'orbit' && !disposed) {
+        controls.enabled = savedControlsEnabled;
+      }
+      savedControlsEnabled = null;
     }
   }
 
@@ -668,13 +803,19 @@ export function setupFrames(ctx, options = {}) {
 
   // Cleanup on scene unmount
   ctx.addDisposer?.(() => {
-    closePhotoOverlay();
+    disposed = true;
+    loadGeneration++;
+    cancelCameraTransition();
+    closePhotoOverlay({ immediate: true, skipRestore: true });
+    cancelOverlayRemoveTimeout();
     if (typeof window !== 'undefined') {
       window.removeEventListener('keydown', onKeyDown);
     }
     disposables.forEach((d) => d?.dispose?.());
     createdTextures.forEach((t) => t?.dispose?.());
     activeUserTextures.forEach((t) => t?.dispose?.());
+    createdTextures.length = 0;
+    activeUserTextures.length = 0;
     scene.remove(framesGroup);
     delete ctx.frames;
   });

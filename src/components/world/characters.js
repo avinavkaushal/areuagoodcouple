@@ -1485,7 +1485,7 @@ export function setupCharacters(ctx) {
     p.irises[0].position.y = p.irisBaseY + a.dy;
   }
 
-  ctx.addUpdater((dt, t) => {
+  const charactersUpdater = (dt, t) => {
     if (t > laugh.start + laugh.dur + 0.6 && t > laugh.next) {
       laugh.start = t;
       laugh.next = t + 7 + rndLaugh() * 6;
@@ -1529,11 +1529,16 @@ export function setupCharacters(ctx) {
       barista.headGroup.rotation.x = Math.sin(t * 0.8) * 0.03;
       animateEyes(barista, t, dt, 0);
     }
-  }, 'characters');
+  };
+  ctx.addUpdater(charactersUpdater, 'characters');
 
   ctx.characters = { girl, boy, barista };
 
   ctx.addDisposer(() => {
+    if (ctx.updaters) {
+      const uIdx = ctx.updaters.indexOf(charactersUpdater);
+      if (uIdx >= 0) ctx.updaters.splice(uIdx, 1);
+    }
     personShadowGeo.dispose();
     personShadowMat.dispose();
     track.geometries.forEach((g) => g.dispose());

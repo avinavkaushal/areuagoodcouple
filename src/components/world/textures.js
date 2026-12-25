@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { resetPbrTextureCache } from './pbrTextures.js';
 
 let activeRenderer = null;
 
@@ -22,9 +23,9 @@ let _moonHaloTex = null;
 let _cloudTex = null;
 let _horizonSkylineTex = null;
 let _farSkylineTex = null;
-let _buildingWindowTex = null;
+let _buildingWindowTexMap = new Map();
 let _buildingWindowEmissiveTex = null;
-let _farBuildingTex = null;
+let _farBuildingTexMap = new Map();
 let _farBuildingEmissiveTex = null;
 let _sunHaloTex = null;
 let _puffyCloudTex = null;
@@ -40,41 +41,52 @@ let _barkBumpMap = null;
 
 let activeScenes = 0;
 
+function disposeCachedTex(tex) {
+  if (tex && typeof tex.dispose === 'function') {
+    tex.dispose();
+  }
+  return null;
+}
+
 function clearTextureCache() {
-  _groundTex = null;
-  _sidewalkTex = null;
-  _sidewalkBumpMap = null;
-  _farSidewalkTex = null;
-  _farSidewalkBumpMap = null;
-  _shopApronTex = null;
-  _shopApronBumpMap = null;
-  _woodTex = null;
-  _plasterTex = null;
-  _asphaltTex = null;
-  _asphaltRoughnessMap = null;
-  _asphaltBumpMap = null;
-  _asphaltMacroTex = null;
-  _wornStripeTex = null;
-  _bollardTex = null;
-  _softLightPoolTex = null;
-  _contactShadowTex = null;
-  _glowSpriteTex = null;
-  _sunHaloTex = null;
-  _moonTex = null;
-  _moonHaloTex = null;
-  _cloudTex = null;
-  _puffyCloudTex = null;
-  _horizonSkylineTex = null;
-  _farSkylineTex = null;
-  _buildingWindowTex = null;
-  _buildingWindowEmissiveTex = null;
-  _farBuildingTex = null;
-  _farBuildingEmissiveTex = null;
-  _signboardTex = null;
+  _groundTex = disposeCachedTex(_groundTex);
+  _groundCanvas = null;
+  _sidewalkTex = disposeCachedTex(_sidewalkTex);
+  _sidewalkBumpMap = disposeCachedTex(_sidewalkBumpMap);
+  _farSidewalkTex = disposeCachedTex(_farSidewalkTex);
+  _farSidewalkBumpMap = disposeCachedTex(_farSidewalkBumpMap);
+  _shopApronTex = disposeCachedTex(_shopApronTex);
+  _shopApronBumpMap = disposeCachedTex(_shopApronBumpMap);
+  _woodTex = disposeCachedTex(_woodTex);
+  _plasterTex = disposeCachedTex(_plasterTex);
+  _asphaltTex = disposeCachedTex(_asphaltTex);
+  _asphaltRoughnessMap = disposeCachedTex(_asphaltRoughnessMap);
+  _asphaltBumpMap = disposeCachedTex(_asphaltBumpMap);
+  _asphaltMacroTex = disposeCachedTex(_asphaltMacroTex);
+  _wornStripeTex = disposeCachedTex(_wornStripeTex);
+  _bollardTex = disposeCachedTex(_bollardTex);
+  _softLightPoolTex = disposeCachedTex(_softLightPoolTex);
+  _contactShadowTex = disposeCachedTex(_contactShadowTex);
+  _glowSpriteTex = disposeCachedTex(_glowSpriteTex);
+  _sunHaloTex = disposeCachedTex(_sunHaloTex);
+  _moonTex = disposeCachedTex(_moonTex);
+  _moonHaloTex = disposeCachedTex(_moonHaloTex);
+  _cloudTex = disposeCachedTex(_cloudTex);
+  _puffyCloudTex = disposeCachedTex(_puffyCloudTex);
+  _horizonSkylineTex = disposeCachedTex(_horizonSkylineTex);
+  _farSkylineTex = disposeCachedTex(_farSkylineTex);
+  _buildingWindowTexMap.forEach((tex) => disposeCachedTex(tex));
+  _buildingWindowTexMap.clear();
+  _buildingWindowEmissiveTex = disposeCachedTex(_buildingWindowEmissiveTex);
+  _farBuildingTexMap.forEach((tex) => disposeCachedTex(tex));
+  _farBuildingTexMap.clear();
+  _farBuildingEmissiveTex = disposeCachedTex(_farBuildingEmissiveTex);
+  _signboardTex = disposeCachedTex(_signboardTex);
   _signboardCanvas = null;
-  _featheryLeafTex = null;
-  _barkTex = null;
-  _barkBumpMap = null;
+  _featheryLeafTex = disposeCachedTex(_featheryLeafTex);
+  _barkTex = disposeCachedTex(_barkTex);
+  _barkBumpMap = disposeCachedTex(_barkBumpMap);
+  resetPbrTextureCache();
   activeRenderer = null;
 }
 
@@ -104,9 +116,9 @@ export function getActiveSceneCount() {
   return activeScenes;
 }
 
-export function canvasTex(c, aniso = 8) {
+export function canvasTex(c, aniso = 8, colorSpace = THREE.SRGBColorSpace) {
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
+  t.colorSpace = colorSpace;
   const maxAniso = activeRenderer && activeRenderer.capabilities ? activeRenderer.capabilities.getMaxAnisotropy() : 8;
   t.anisotropy = Math.min(aniso, maxAniso);
   t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -626,7 +638,7 @@ export function makeNeighborSignTexture(title, subtitle, bgHex, textHex) {
 }
 
 export function makeBuildingWindowTexture(baseHex = '#1c2230') {
-  if (_buildingWindowTex) return _buildingWindowTex;
+  if (_buildingWindowTexMap.has(baseHex)) return _buildingWindowTexMap.get(baseHex);
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
@@ -682,7 +694,7 @@ export function makeBuildingWindowTexture(baseHex = '#1c2230') {
   tex.wrapT = THREE.RepeatWrapping;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  _buildingWindowTex = tex;
+  _buildingWindowTexMap.set(baseHex, tex);
   return tex;
 }
 
@@ -964,7 +976,7 @@ function buildSidewalkCanvas({ totalCols = 10, redCols = 3, roadAtTop = true, nu
     }
   }
 
-  const tex = canvasTex(c, 8);
+  const tex = canvasTex(c, 8, isBump ? THREE.NoColorSpace : THREE.SRGBColorSpace);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   return tex;
@@ -1331,7 +1343,7 @@ export function makeAsphaltRoughnessMap() {
     ctx.fillRect(x, y, 2, 2);
   }
 
-  const tex = canvasTex(c, 8);
+  const tex = canvasTex(c, 8, THREE.NoColorSpace);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(80, 6);
@@ -1384,7 +1396,7 @@ export function makeAsphaltBumpMap() {
   ctx.fillRect(45, 60, 130, 85);
   ctx.fillRect(260, 275, 155, 95);
 
-  const tex = canvasTex(c, 8);
+  const tex = canvasTex(c, 8, THREE.NoColorSpace);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(80, 6);
@@ -1784,7 +1796,7 @@ export function makeFarSkylineTexture() {
 }
 
 export function makeFarBuildingTexture(baseHex = '#171b26') {
-  if (_farBuildingTex) return _farBuildingTex;
+  if (_farBuildingTexMap.has(baseHex)) return _farBuildingTexMap.get(baseHex);
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
@@ -1824,7 +1836,7 @@ export function makeFarBuildingTexture(baseHex = '#171b26') {
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
-  _farBuildingTex = tex;
+  _farBuildingTexMap.set(baseHex, tex);
   return tex;
 }
 
@@ -2087,7 +2099,7 @@ export function makeBarkBumpMap() {
     ctx.stroke();
   }
 
-  const tex = canvasTex(c, 8);
+  const tex = canvasTex(c, 8, THREE.NoColorSpace);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 4);

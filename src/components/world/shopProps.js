@@ -6,12 +6,23 @@ import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makeCupTexture } from './shopTextures.js';
 import { LOOK } from './shopKit.js';
+import { makeBrushedMetalMaps, makePressureGaugeTexture } from './pbrTextures.js';
 
 // ------------------------------------------------------------------ cookies (public API, unchanged)
 
-const cookieDoughMat = new THREE.MeshStandardMaterial({ color: 0xc68642, roughness: 0.85 });
-const cookieChipMat = new THREE.MeshStandardMaterial({ color: 0x3b1e08, roughness: 0.5 });
+let cookieDoughMat = null;
+let cookieChipMat = null;
 const cookieGeoCache = new Map();
+
+function getCookieMats() {
+  if (!cookieDoughMat) {
+    cookieDoughMat = new THREE.MeshStandardMaterial({ color: 0xc68642, roughness: 0.85 });
+  }
+  if (!cookieChipMat) {
+    cookieChipMat = new THREE.MeshStandardMaterial({ color: 0x3b1e08, roughness: 0.5 });
+  }
+  return { doughMat: cookieDoughMat, chipMat: cookieChipMat };
+}
 
 export function createCookieBiscuit(radius = 0.045, thickness = 0.014) {
   const key = radius + '|' + thickness;
@@ -37,9 +48,14 @@ export function createCookieBiscuit(radius = 0.045, thickness = 0.014) {
     cached = { dough, chips };
     cookieGeoCache.set(key, cached);
   }
+  const { doughMat, chipMat } = getCookieMats();
   const grp = new THREE.Group();
-  grp.add(new THREE.Mesh(cached.dough, cookieDoughMat));
-  grp.add(new THREE.Mesh(cached.chips, cookieChipMat));
+  const doughMesh = new THREE.Mesh(cached.dough, doughMat);
+  doughMesh.userData.sharedGeo = true;
+  const chipMesh = new THREE.Mesh(cached.chips, chipMat);
+  chipMesh.userData.sharedGeo = true;
+  grp.add(doughMesh);
+  grp.add(chipMesh);
   return grp;
 }
 
@@ -50,6 +66,7 @@ function getCupAssets() {
   if (!cupAssets) {
     const map = makeCupTexture();
     cupAssets = {
+      map,
       body: new THREE.CylinderGeometry(0.045, 0.034, 0.11, 16, 1, true),
       rim: new THREE.CylinderGeometry(0.048, 0.048, 0.012, 16),
       liquid: new THREE.CircleGeometry(0.043, 16),
@@ -62,18 +79,47 @@ function getCupAssets() {
   return cupAssets;
 }
 
+export function resetShopPropsCache() {
+  cookieGeoCache.forEach((entry) => {
+    entry.dough?.dispose?.();
+    entry.chips?.dispose?.();
+  });
+  cookieGeoCache.clear();
+  if (cookieDoughMat) {
+    cookieDoughMat.dispose();
+    cookieDoughMat = null;
+  }
+  if (cookieChipMat) {
+    cookieChipMat.dispose();
+    cookieChipMat = null;
+  }
+  if (cupAssets) {
+    cupAssets.body?.dispose?.();
+    cupAssets.rim?.dispose?.();
+    cupAssets.liquid?.dispose?.();
+    cupAssets.bodyMat?.dispose?.();
+    cupAssets.rimMat?.dispose?.();
+    cupAssets.liquidMat?.dispose?.();
+    cupAssets.map?.dispose?.();
+    cupAssets = null;
+  }
+}
+
 export function createTribalPaperCup(x, y, z) {
   const a = getCupAssets();
   const g = new THREE.Group();
   g.position.set(x, y, z);
   const body = new THREE.Mesh(a.body, a.bodyMat);
   body.position.y = 0.055;
+  body.userData.sharedGeo = true;
   g.add(body);
   const rim = new THREE.Mesh(a.rim, a.rimMat);
   rim.position.y = 0.11;
+  rim.userData.sharedGeo = true;
   g.add(rim);
   const liquid = new THREE.Mesh(a.liquid, a.liquidMat);
   liquid.position.y = 0.096;
+  liquid.userData.sharedGeo = true;
   g.add(liquid);
   return g;
 }
@@ -86,10 +132,12 @@ export function createCupStack(count = 8, x = 0, y = 0, z = 0) {
   for (let i = 0; i < count; i++) {
     const c = new THREE.Mesh(a.body, a.bodyMat);
     c.position.y = 0.055 + i * 0.022;
+    c.userData.sharedGeo = true;
     g.add(c);
   }
   const rim = new THREE.Mesh(a.rim, a.rimMat);
   rim.position.y = 0.11 + (count - 1) * 0.022;
+  rim.userData.sharedGeo = true;
   g.add(rim);
   return g;
 }
@@ -123,24 +171,39 @@ function put(parent, geometry, material, x = 0, y = 0, z = 0, rot) {
 export function buildEspressoMachine(kit) {
   const { mat, metal, emissive } = kit;
   const g = new THREE.Group();
-  const white = mat(0xf4f4f0, { roughness: 0.28 });
-  const red = mat(0xc8262b, { roughness: 0.25, metalness: 0.25 });
-  const black = mat(0x16181c, { roughness: 0.4 });
-  const chrome = metal(0xe2e8f0, 0.2);
+  const brushed = makeBrushedMetalMaps({ size: 256, repeat: [2, 1], strength: 0.7 });
+  const gaugeTex = makePressureGaugeTexture(128);
+  const white = mat(0xf4f4f0, { roughness: 0.24 });
+  const red = mat(0xc8262b, { roughness: 0.20, metalness: 0.28 });
+  const black = mat(0x16181c, { roughness: 0.36 });
+  const chrome = metal(0xe2e8f0, 0.22);
+  const brushedSteel = mat(0xd8dfe8, {
+    roughness: 0.32,
+    metalness: 0.85,
+    normalMap: brushed.normalMap || null,
+    normalScale: new THREE.Vector2(0.35, 0.35),
+    roughnessMap: brushed.roughnessMap || null
+  });
   const grate = metal(0x2b3340, 0.35);
 
-  put(g, new THREE.BoxGeometry(0.54, 0.07, 0.86), white, 0, 0.035, 0);
-  put(g, new THREE.BoxGeometry(0.48, 0.34, 0.82), red, -0.02, 0.24, 0);
-  put(g, new THREE.BoxGeometry(0.56, 0.06, 0.88), white, 0, 0.44, 0);
+  put(g, new RoundedBoxGeometry(0.54, 0.07, 0.86, 2, 0.014), white, 0, 0.035, 0);
+  put(g, new RoundedBoxGeometry(0.48, 0.34, 0.82, 3, 0.022), red, -0.02, 0.24, 0);
+  put(g, new RoundedBoxGeometry(0.56, 0.06, 0.88, 2, 0.014), white, 0, 0.44, 0);
   // warmer rails
   put(g, new THREE.BoxGeometry(0.02, 0.03, 0.88), chrome, 0.27, 0.49, 0);
   put(g, new THREE.BoxGeometry(0.02, 0.03, 0.88), chrome, -0.27, 0.49, 0);
-  // drip tray + grate
-  put(g, new THREE.BoxGeometry(0.2, 0.04, 0.8), chrome, 0.22, 0.075, 0);
-  put(g, new THREE.BoxGeometry(0.18, 0.012, 0.76), grate, 0.22, 0.1, 0);
-  // front panel + gauge + buttons
-  put(g, new THREE.BoxGeometry(0.04, 0.1, 0.78), chrome, 0.21, 0.37, 0);
-  put(g, new THREE.CylinderGeometry(0.035, 0.035, 0.012, 16), white, 0.235, 0.37, -0.31, [0, 0, Math.PI / 2]);
+  // drip tray + slotted stainless grate
+  put(g, new RoundedBoxGeometry(0.2, 0.04, 0.8, 2, 0.008), brushedSteel, 0.22, 0.075, 0);
+  for (let s = -4; s <= 4; s++) {
+    put(g, new THREE.BoxGeometry(0.16, 0.01, 0.042), grate, 0.22, 0.098, s * 0.076);
+  }
+  // brushed front panel + brew pressure gauge dial + illuminated buttons
+  put(g, new RoundedBoxGeometry(0.04, 0.1, 0.78, 2, 0.008), brushedSteel, 0.21, 0.37, 0);
+  put(g, new THREE.CylinderGeometry(0.038, 0.038, 0.014, 20), chrome, 0.233, 0.37, -0.31, [0, 0, Math.PI / 2]);
+  const gaugeMat = gaugeTex
+    ? mat(0xffffff, { map: gaugeTex, roughness: 0.18, metalness: 0.05 })
+    : white;
+  put(g, new THREE.CircleGeometry(0.032, 20), gaugeMat, 0.241, 0.37, -0.31, [0, Math.PI / 2, 0]);
   const btnBlue = emissive(0x38bdf8, 0x38bdf8, 0.6);
   const btnRed = emissive(0xef4444, 0xef4444, 0.6);
   const btnGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.02, 8);
@@ -195,11 +258,17 @@ export function buildCloche(kit, { dark = true } = {}) {
   put(g, new THREE.CylinderGeometry(0.075, 0.085, 0.014, 18), chrome, 0, 0.007, 0);
   put(g, new THREE.CylinderGeometry(0.012, 0.016, 0.075, 8), chrome, 0, 0.05, 0);
   put(g, new THREE.CylinderGeometry(0.18, 0.18, 0.014, 22), glass(0xfff4d8, 0.55), 0, 0.095, 0);
-  const treat = mat(dark ? 0x3b1d0c : 0xd9892b, { roughness: 0.65 });
-  const treat2 = mat(dark ? 0x5b2d12 : 0xefb15a, { roughness: 0.65 });
+  const treat = mat(dark ? 0x3b1d0c : 0xd9892b, { roughness: 0.62 });
+  const treat2 = mat(dark ? 0x5b2d12 : 0xefb15a, { roughness: 0.58 });
+  const glaze = mat(dark ? 0x241008 : 0xfff7ed, { roughness: 0.18, metalness: 0.05 });
+  const berry = mat(dark ? 0xb91c1c : 0x92400e, { roughness: 0.28 });
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
-    put(g, new THREE.BoxGeometry(0.075, 0.04, 0.075), i % 2 ? treat : treat2, Math.cos(a) * 0.085, 0.122, Math.sin(a) * 0.085, [0, a, 0]);
+    const tx = Math.cos(a) * 0.085;
+    const tz = Math.sin(a) * 0.085;
+    put(g, new RoundedBoxGeometry(0.072, 0.036, 0.072, 2, 0.008), i % 2 ? treat : treat2, tx, 0.12, tz, [0, a, 0]);
+    put(g, new RoundedBoxGeometry(0.074, 0.01, 0.074, 2, 0.004), glaze, tx, 0.141, tz, [0, a, 0]);
+    put(g, new THREE.SphereGeometry(0.01, 8, 6), berry, tx, 0.153, tz);
   }
   put(g, new THREE.SphereGeometry(0.175, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), glass(0xffffff, 0.22, { roughness: 0.04 }), 0, 0.102, 0);
   put(g, new THREE.SphereGeometry(0.024, 10, 10), chrome, 0, 0.285, 0);

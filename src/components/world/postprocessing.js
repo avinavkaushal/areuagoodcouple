@@ -123,6 +123,10 @@ export function setupPostprocessing(ctx) {
   });
 
   ctx.addDisposer(() => {
+    renderPass.dispose?.();
+    bloomPass.dispose?.();
+    colorGradePass.dispose?.();
+    outputPass.dispose?.();
     composer.dispose();
   });
 

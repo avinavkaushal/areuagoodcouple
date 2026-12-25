@@ -11,7 +11,6 @@ export function createContext(root) {
   container.style.height = '100%';
   container.style.position = 'relative';
   container.style.overflow = 'hidden';
-  root.appendChild(container);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0a0d16);
@@ -41,6 +40,7 @@ export function createContext(root) {
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
   container.appendChild(renderer.domElement);
+  root.appendChild(container);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -88,6 +88,7 @@ export function createContext(root) {
     setTimeOfDay: null,
     nightFactor: 0.8,
     qualityLevel: 3,
+    qualityListeners: [],
     sceneInfo: { calls: 0, triangles: 0 },
     shadowPointLights: [],
     emissiveMaterials: [],
@@ -157,7 +158,7 @@ export function createContext(root) {
                 if (match) {
                   const fn = match[1] || match[3] || 'anonymous';
                   const rawFile = match[2] || match[3] || '';
-                  const fileMatch = rawFile.match(/([a-zA-Z0-9_\-]+\.jsx?)/);
+                  const fileMatch = rawFile.match(/([a-zA-Z0-9_-]+\.jsx?)/);
                   const file = fileMatch ? fileMatch[1] : 'unknown';
                   caller = `${file}:${fn}`;
                   break;
@@ -165,7 +166,9 @@ export function createContext(root) {
               }
             }
           }
-        } catch {}
+        } catch {
+          // ignore stack inspection errors
+        }
       }
       caller = caller || 'unknown';
       ctx.shadowCallers[caller] = (ctx.shadowCallers[caller] || 0) + 1;

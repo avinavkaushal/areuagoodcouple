@@ -319,7 +319,18 @@ export function setupPlayer(ctx) {
   }
 
   // 4. TRANSITIONS & MODE SWITCHING
+  function isOverlayOrModalOpen() {
+    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return false;
+    if (document.querySelector('.interactive-photo-overlay')) return true;
+    if (document.querySelector('.ilu-centered-overlay')) return true;
+    if (document.querySelector('.pin-digit')) return true;
+    if (document.querySelector('[role="dialog"]') || document.querySelector('[aria-modal="true"]')) return true;
+    return false;
+  }
+
   function startWalkMode() {
+    if (ctx.cutscene?.getState?.() === 'running') return;
+    if (isOverlayOrModalOpen()) return;
     if (ctx.introRunning && typeof ctx.finishIntro === 'function') {
       ctx.finishIntro();
     }
@@ -438,6 +449,22 @@ export function setupPlayer(ctx) {
   toggleBtn.addEventListener('click', toggleMode);
 
   // 5. MOUSE LOOK & POINTER LOCK
+  let pointerLockTimeout = null;
+
+  function isInteractiveHit(e) {
+    if (!e || !ctx.interactive?.hitTest || !renderer?.domElement) return false;
+    const rect = renderer.domElement.getBoundingClientRect?.();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+    if (typeof e.clientX !== 'number' || typeof e.clientY !== 'number') return false;
+    const rc = new THREE.Raycaster();
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    rc.setFromCamera(ndc, camera);
+    return Boolean(ctx.interactive.hitTest(rc));
+  }
+
   function requestLock() {
     if (mode === 'walk' && !isLocked && !isPointerLockRequested) {
       isPointerLockRequested = true;
@@ -446,7 +473,9 @@ export function setupPlayer(ctx) {
       } catch (err) {
         console.warn('Pointer lock request failed:', err);
       }
-      setTimeout(() => {
+      if (pointerLockTimeout !== null) clearTimeout(pointerLockTimeout);
+      pointerLockTimeout = setTimeout(() => {
+        pointerLockTimeout = null;
         isPointerLockRequested = false;
       }, 500);
     }
@@ -491,15 +520,17 @@ export function setupPlayer(ctx) {
     if (e && e.type === 'mouseup' && typeof window !== 'undefined' && window.PointerEvent) return;
     if (isDragging) {
       // If it was a clean click without significant drag, activate pointer lock
-      if (dragDist < 5 && !isLocked) {
+      if (dragDist < 5 && !isLocked && !isOverlayOrModalOpen() && ctx.cutscene?.getState?.() !== 'running' && !isInteractiveHit(e)) {
         requestLock();
       }
       setDragging(false);
     }
   };
 
-  const onCanvasClick = () => {
+  const onCanvasClick = (e) => {
     if (mode === 'walk' && !isLocked && dragDist < 5) {
+      if (isOverlayOrModalOpen() || ctx.cutscene?.getState?.() === 'running') return;
+      if (isInteractiveHit(e)) return;
       requestLock();
     }
   };
@@ -548,6 +579,12 @@ export function setupPlayer(ctx) {
   // 6. KEYBOARD EVENT LISTENERS
   const onKeyDown = (e) => {
     if (mode !== 'walk') return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target;
+    if (target) {
+      const tag = target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+    }
 
     switch (e.code) {
       case 'KeyW':
@@ -614,9 +651,19 @@ export function setupPlayer(ctx) {
     setDragging(false);
   };
 
+  const onVisibilityChange = () => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      clearKeys();
+      setDragging(false);
+    }
+  };
+
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
 
   // 7. COLLISION RESOLUTION (PER AXIS SLIDING, ZERO STICKING, EARLY-OUT BY DISTANCE)
   function resolveAxisCollision(candidateCoord, fixedCoord, movingAxis, oldCoord, jumpOffset = 0) {
@@ -1044,9 +1091,16 @@ export function setupPlayer(ctx) {
 
   // 10. DISPOSER
   ctx.addDisposer(() => {
+    if (pointerLockTimeout !== null) {
+      clearTimeout(pointerLockTimeout);
+      pointerLockTimeout = null;
+    }
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', onBlur);
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
     renderer.domElement.removeEventListener('pointerdown', onPointerDown);
     renderer.domElement.removeEventListener('mousedown', onPointerDown);
     window.removeEventListener('pointermove', onPointerMove);

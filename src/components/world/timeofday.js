@@ -23,6 +23,12 @@ function getScaleXCap(width) {
   return 1 + (MAX_SIDE_GROW * 2) / Math.max(width, 1);
 }
 
+function normalizeHour(value) {
+  const n = Number(value) || 0;
+  const mod = n % 24;
+  return mod < 0 ? mod + 24 : mod;
+}
+
 export function setupTimeOfDay(ctx) {
   let currentHour = 18.2; // Default Bangalore dusk (6:15 PM)
   let isTransitioning = false;
@@ -42,7 +48,8 @@ export function setupTimeOfDay(ctx) {
     let closest = presets[0];
     let minDiff = 999;
     presets.forEach((p) => {
-      const diff = Math.abs(p.hour - currentHour);
+      const rawDiff = Math.abs(p.hour - currentHour);
+      const diff = Math.min(rawDiff, 24 - rawDiff);
       if (diff < minDiff) {
         minDiff = diff;
         closest = p;
@@ -64,7 +71,7 @@ export function setupTimeOfDay(ctx) {
   }
 
   function transitionToHour(target, duration = 1.2) {
-    startHour = currentHour;
+    startHour = Math.max(0, Math.min(24, Number(currentHour) || 0));
     targetHour = Math.max(0, Math.min(24, Number(target) || 0));
     transDuration = Math.max(0.1, Number(duration) || 1.2);
     transElapsed = 0;
@@ -96,8 +103,20 @@ export function setupTimeOfDay(ctx) {
       ? 4 * progress * progress * progress
       : 1 - Math.pow(-2 * progress + 2, 3) / 2;
 
-    const rawHour = startHour + (targetHour - startHour) * ease;
-    currentHour = Math.max(0, Math.min(24, rawHour));
+    // Shortest signed path around the 24h clock when strictly inside [0, 24)
+    // (e.g. Night 21.5 -> Dawn 6.2 wraps forward through midnight), while keeping explicit 0 / 24 clamps.
+    const rawDelta = targetHour - startHour;
+    const wrapAcrossMidnight = startHour < 24 && targetHour < 24 && Math.abs(rawDelta) > 12;
+    const delta = wrapAcrossMidnight
+      ? ((((rawDelta) % 24) + 36) % 24 - 12)
+      : rawDelta;
+    if (progress >= 1.0) {
+      currentHour = targetHour;
+    } else if (wrapAcrossMidnight) {
+      currentHour = normalizeHour(startHour + delta * ease);
+    } else {
+      currentHour = Math.max(0, Math.min(24, startHour + delta * ease));
+    }
 
     if (typeof ctx.setTimeOfDay === 'function') {
       ctx.setTimeOfDay(currentHour);
@@ -118,6 +137,10 @@ export function setupTimeOfDay(ctx) {
   let todBar = null;
   let rail = null;
   let pill = null;
+  let disposed = false;
+  let rafId = null;
+  let lastPointerTapId = null;
+  let lastPointerTapTime = 0;
   let ro = null;
   const buttons = [];
 
@@ -538,6 +561,10 @@ export function setupTimeOfDay(ctx) {
 
     // Plain tap (< 3px movement)
     if (!state.hasMoved) {
+      if (state.sourceId && state.sourceId !== 'pill') {
+        lastPointerTapId = state.sourceId;
+        lastPointerTapTime = performance.now();
+      }
       if (state.sourceId === 'pill' || state.sourceId === activePresetId) {
         dropPill();
         return;
@@ -617,6 +644,7 @@ export function setupTimeOfDay(ctx) {
 
     if (nextIndex >= 0) {
       e.preventDefault();
+      e.stopPropagation?.();
       const nextPreset = presets[nextIndex];
       selectPreset(nextPreset, { spring: 'back' });
       buttons[nextIndex]?.btn?.focus?.();
@@ -763,6 +791,11 @@ export function setupTimeOfDay(ctx) {
       btn.addEventListener('click', (e) => {
         e.stopPropagation?.();
         if (dragState.hasMoved) return;
+        const now = performance.now();
+        if (e.detail !== 0 && lastPointerTapId === p.id && now - lastPointerTapTime < 400) {
+          lastPointerTapId = null;
+          return;
+        }
         selectPreset(p, { spring: 'back' });
       });
 
@@ -815,6 +848,7 @@ export function setupTimeOfDay(ctx) {
     // Re-measure after fonts load
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       document.fonts.ready.then(() => {
+        if (disposed) return;
         const meta = getMetaById(activePresetId);
         if (meta && pill) {
           tweenPillTo(meta, { soft: true });
@@ -826,7 +860,9 @@ export function setupTimeOfDay(ctx) {
 
     // Settle pill position on next animation frame after layout
     if (typeof requestAnimationFrame !== 'undefined') {
-      requestAnimationFrame(() => {
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        if (disposed) return;
         const meta = getMetaById(activePresetId);
         if (meta && pill) {
           tweenPillTo(meta, { soft: true });
@@ -872,6 +908,11 @@ export function setupTimeOfDay(ctx) {
   }
 
   ctx.addDisposer?.(() => {
+    disposed = true;
+    if (rafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
     cleanupWindowDragListeners();
     if (ro) {
       try {

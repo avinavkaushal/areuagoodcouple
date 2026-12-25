@@ -13,20 +13,64 @@ export function setupInteract(ctx) {
   const registeredItems = []; // { object3D, id, label, onClick, meshes: [] }
   const meshToItemMap = new Map();
   const activeTooltips = [];
+  const activeTimers = new Set();
   const disposables = [];
+  let disposed = false;
+  let activeFlickerUpdater = null;
+  let activeDogWagUpdater = null;
 
-  // 1. Shared Highlight Material for Hover Pulse
-  const highlightMat = new THREE.MeshStandardMaterial({
-    color: 0xffedd5,
-    emissive: 0x9a3412,
-    emissiveIntensity: 0.45,
-    roughness: 0.35,
-    metalness: 0.1
-  });
-  disposables.push(highlightMat);
+  function safeTimeout(fn, ms) {
+    const id = setTimeout(() => {
+      activeTimers.delete(id);
+      if (disposed) return;
+      fn();
+    }, ms);
+    activeTimers.add(id);
+    return id;
+  }
 
+  function clearAllTimers() {
+    for (const id of activeTimers) {
+      clearTimeout(id);
+    }
+    activeTimers.clear();
+  }
+
+  function isObjectVisibleInTree(obj) {
+    if (!obj || !obj.parent) return false;
+    let curr = obj;
+    while (curr) {
+      if (curr.visible === false) return false;
+      curr = curr.parent;
+    }
+    return true;
+  }
+
+  function isEmissiveManagedMaterial(mat) {
+    if (!mat || !Array.isArray(ctx.emissiveMaterials)) return false;
+    return ctx.emissiveMaterials.some((entry) => entry && entry.material === mat);
+  }
+
+  // 1. Shared Hover State (in-place emissive highlight, never detaches live material mutations)
   let hoveredMesh = null;
-  let originalMeshMaterial = null;
+  let hoveredMat = null;
+  let savedEmissive = null;
+  let savedEmissiveIntensity = 0;
+
+  function clearHover() {
+    if (hoveredMat) {
+      if (savedEmissive && hoveredMat.emissive) {
+        hoveredMat.emissive.copy(savedEmissive);
+      }
+      if ('emissiveIntensity' in hoveredMat) {
+        hoveredMat.emissiveIntensity = savedEmissiveIntensity;
+      }
+      hoveredMat = null;
+      savedEmissive = null;
+      savedEmissiveIntensity = 0;
+    }
+    hoveredMesh = null;
+  }
 
   // 2. Interactive Registry API
   function register(object3D, meta = {}) {
@@ -66,7 +110,7 @@ export function setupInteract(ctx) {
     const candidateMeshes = [];
     registeredItems.forEach((item) => {
       item.meshes.forEach((m) => {
-        if (m.visible && m.parent) candidateMeshes.push(m);
+        if (isObjectVisibleInTree(m)) candidateMeshes.push(m);
       });
     });
     const hits = rc.intersectObjects(candidateMeshes, false);
@@ -122,12 +166,12 @@ export function setupInteract(ctx) {
     (ctx.container || root).appendChild(tip);
     activeTooltips.push(tip);
 
-    setTimeout(() => {
+    safeTimeout(() => {
       tip.style.opacity = '0';
       tip.style.transform = 'translate(-50%, -120%)';
     }, 1250);
 
-    setTimeout(() => {
+    safeTimeout(() => {
       if (tip.parentNode) tip.parentNode.removeChild(tip);
       const idx = activeTooltips.indexOf(tip);
       if (idx !== -1) activeTooltips.splice(idx, 1);
@@ -224,6 +268,8 @@ export function setupInteract(ctx) {
 
         if (progress >= 1.0) {
           scene.remove(sp);
+          const dIdx = disposables.indexOf(sp.material);
+          if (dIdx !== -1) disposables.splice(dIdx, 1);
           sp.material.dispose();
           steamSprites.splice(i, 1);
         }
@@ -238,8 +284,23 @@ export function setupInteract(ctx) {
 
   // 5. Street Lamps Warm Flicker Reaction (1 second duration)
   function triggerLampFlicker() {
-    // Warm light sound effect removed per user request
+    if (disposed) return;
+    if (typeof ctx.nightFactor === 'number' && ctx.nightFactor < 0.15) {
+      return;
+    }
+    if (typeof ctx.timeOfDay?.getHour === 'function') {
+      const h = ctx.timeOfDay.getHour();
+      if (h >= 7 && h <= 17 && (typeof ctx.nightFactor !== 'number' || ctx.nightFactor < 0.15)) {
+        return;
+      }
+    }
+
     const emissives = ctx.emissiveMaterials || [];
+    if (activeFlickerUpdater) {
+      const oldIdx = ctx.updaters?.indexOf?.(activeFlickerUpdater) ?? -1;
+      if (oldIdx !== -1) ctx.updaters.splice(oldIdx, 1);
+      activeFlickerUpdater = null;
+    }
     let flickerElapsed = 0;
 
     const flickerUpdater = (dt) => {
@@ -266,8 +327,10 @@ export function setupInteract(ctx) {
         }
         const uIdx = ctx.updaters.indexOf(flickerUpdater);
         if (uIdx !== -1) ctx.updaters.splice(uIdx, 1);
+        if (activeFlickerUpdater === flickerUpdater) activeFlickerUpdater = null;
       }
     };
+    activeFlickerUpdater = flickerUpdater;
     ctx.addUpdater(flickerUpdater);
   }
 
@@ -286,22 +349,48 @@ export function setupInteract(ctx) {
     if (ctx.audio?.playBark) {
       ctx.audio.playBark();
     }
-    if (!dog || !dog.tailSegments) return;
+    if (!dog) return;
+    const dogId = dog.id || dog.animalId || dog.group?.userData?.interactive?.id;
+    if (typeof dog.pet === 'function') {
+      dog.pet();
+    } else if (dogId && typeof ctx.animals?.pet === 'function') {
+      ctx.animals.pet(dogId);
+    }
+    if (!Array.isArray(dog.tailSegments) || dog.tailSegments.length === 0) return;
+
+    if (activeDogWagUpdater) {
+      const oldIdx = ctx.updaters?.indexOf?.(activeDogWagUpdater) ?? -1;
+      if (oldIdx !== -1) ctx.updaters.splice(oldIdx, 1);
+      activeDogWagUpdater = null;
+    }
 
     let wagTime = 0;
     const wagUpdater = (dt) => {
+      if (disposed) {
+        const uIdx = ctx.updaters?.indexOf?.(wagUpdater) ?? -1;
+        if (uIdx !== -1) ctx.updaters.splice(uIdx, 1);
+        if (activeDogWagUpdater === wagUpdater) activeDogWagUpdater = null;
+        return;
+      }
       wagTime += dt;
       const wave = Math.sin(wagTime * 24.0) * 0.35;
       dog.tailSegments.forEach((seg, i) => {
-        if (seg.mesh) seg.mesh.rotation.y = wave * (1 + i * 0.4);
+        const target = seg?.mesh || seg;
+        if (target?.rotation) target.rotation.y = wave * (1 + i * 0.4);
       });
 
       if (wagTime >= 2.0) {
-        const uIdx = ctx.updaters.indexOf(wagUpdater);
+        dog.tailSegments.forEach((seg) => {
+          const target = seg?.mesh || seg;
+          if (target?.rotation) target.rotation.y = 0;
+        });
+        const uIdx = ctx.updaters?.indexOf?.(wagUpdater) ?? -1;
         if (uIdx !== -1) ctx.updaters.splice(uIdx, 1);
+        if (activeDogWagUpdater === wagUpdater) activeDogWagUpdater = null;
       }
     };
-    ctx.addUpdater(wagUpdater);
+    activeDogWagUpdater = wagUpdater;
+    ctx.addUpdater?.(wagUpdater);
   }
 
   // 7b. General Animal Pet / Purr handler
@@ -317,6 +406,7 @@ export function setupInteract(ctx) {
 
   // 8. Register built-in scene interactives
   function registerBuiltIns() {
+    if (disposed) return;
     // A. Jenga Blocks
     const jenga = scene.getObjectByName('jengaGroup') || ctx.shop?.jengaGroup;
     if (jenga) {
@@ -325,7 +415,7 @@ export function setupInteract(ctx) {
         label: 'Jenga Blocks: letters I, L, U on the table 🧩',
         onClick: () => {
           if (ctx.audio?.playBounce) ctx.audio.playBounce();
-          if (ctx.cutscene?.trigger) {
+          if (ctx.cutscene?.trigger && (ctx.cutscene.getState?.() ?? 'idle') === 'idle') {
             ctx.cutscene.trigger();
           }
         }
@@ -368,13 +458,6 @@ export function setupInteract(ctx) {
           }
           if (ctx.audio?.playHonk) {
             ctx.audio.playHonk();
-          }
-          // Blink lights twice
-          if (tukTuk.glows) {
-            tukTuk.glows.forEach((gl) => { gl.visible = false; });
-            setTimeout(() => { tukTuk.glows.forEach((gl) => { gl.visible = true; }); }, 120);
-            setTimeout(() => { tukTuk.glows.forEach((gl) => { gl.visible = false; }); }, 240);
-            setTimeout(() => { tukTuk.glows.forEach((gl) => { gl.visible = true; }); }, 360);
           }
         }
       });
@@ -462,7 +545,7 @@ export function setupInteract(ctx) {
   }
 
   // Defer built-in registration to next tick so all modules finish adding meshes
-  setTimeout(registerBuiltIns, 50);
+  safeTimeout(registerBuiltIns, 50);
 
   // Helper to determine if a mesh belongs to an animal (cat, dog, etc.)
   function isAnimalMesh(mesh) {
@@ -488,6 +571,7 @@ export function setupInteract(ctx) {
   // 9. Hover System (Throttled strictly to 15 Hz = 66ms)
   let lastHoverTime = 0;
   const onPointerMove = (e) => {
+    if (ctx.introRunning) return;
     // If walk mode pointer lock is active, ignore hover
     if (typeof document !== 'undefined' && document.pointerLockElement) {
       return;
@@ -507,7 +591,7 @@ export function setupInteract(ctx) {
     const candidateMeshes = [];
     registeredItems.forEach((item) => {
       item.meshes.forEach((m) => {
-        if (m.visible && m.parent) candidateMeshes.push(m);
+        if (isObjectVisibleInTree(m)) candidateMeshes.push(m);
       });
     });
 
@@ -519,63 +603,52 @@ export function setupInteract(ctx) {
 
       // Never modify or swap materials for animals — preserve 100% natural fur/coat colors
       if (isAnimalMesh(hitMesh)) {
-        if (hoveredMesh && originalMeshMaterial) {
-          if (hoveredMesh.material !== originalMeshMaterial && hoveredMesh.material.isClonedHighlight) {
-            hoveredMesh.material.dispose();
-          }
-          hoveredMesh.material = originalMeshMaterial;
-          hoveredMesh = null;
-          originalMeshMaterial = null;
-        }
+        clearHover();
         return;
       }
 
       if (hoveredMesh !== hitMesh) {
-        if (hoveredMesh && originalMeshMaterial) {
-          if (hoveredMesh.material !== originalMeshMaterial && hoveredMesh.material.isClonedHighlight) {
-            hoveredMesh.material.dispose();
-          }
-          hoveredMesh.material = originalMeshMaterial;
-        }
+        clearHover();
         hoveredMesh = hitMesh;
-        originalMeshMaterial = hitMesh.material;
-        // Subtle emissive highlight on non-animal interactive props
-        if (hitMesh.material && hitMesh.material.isMeshStandardMaterial && !Array.isArray(hitMesh.material)) {
-          const cloned = hitMesh.material.clone();
-          cloned.isClonedHighlight = true;
-          if (hitMesh.material.color) {
-            cloned.emissive = hitMesh.material.color.clone();
-            cloned.emissiveIntensity = 0.2;
-          } else {
-            cloned.emissive = new THREE.Color(0x333333);
-            cloned.emissiveIntensity = 0.2;
+        // Subtle in-place emissive highlight on non-animal, non-time-of-day-managed props
+        const mat = hitMesh.material;
+        if (mat && mat.isMeshStandardMaterial && !Array.isArray(mat) && !isEmissiveManagedMaterial(mat)) {
+          hoveredMat = mat;
+          savedEmissive = mat.emissive ? mat.emissive.clone() : null;
+          savedEmissiveIntensity = mat.emissiveIntensity || 0;
+          if (mat.emissive && mat.color && savedEmissiveIntensity === 0) {
+            mat.emissive.copy(mat.color);
           }
-          hitMesh.material = cloned;
+          mat.emissiveIntensity = Math.max(savedEmissiveIntensity, 0.2);
         }
       }
     } else {
       renderer.domElement.style.cursor = 'default';
-      if (hoveredMesh && originalMeshMaterial) {
-        if (hoveredMesh.material !== originalMeshMaterial && hoveredMesh.material.isClonedHighlight) {
-          hoveredMesh.material.dispose();
-        }
-        hoveredMesh.material = originalMeshMaterial;
-        hoveredMesh = null;
-        originalMeshMaterial = null;
-      }
+      clearHover();
     }
   };
 
   // 10. Click Interaction System (Event-time only, never per frame)
   let pointerDownX = 0;
   let pointerDownY = 0;
+  let activePointerId = null;
 
   const onPointerDown = (e) => {
+    if (e.button !== 0) {
+      activePointerId = null;
+      return;
+    }
+    activePointerId = e.pointerId !== undefined ? e.pointerId : null;
     pointerDownX = e.clientX;
     pointerDownY = e.clientY;
   };
 
   const onPointerUp = (e) => {
+    if (ctx.introRunning) return;
+    if (e.button !== 0) return;
+    if (activePointerId !== null && e.pointerId !== activePointerId) return;
+    activePointerId = null;
+
     // Distinguish clean click from camera orbit drag
     const moveDist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
     if (moveDist > 7) return; // Ignore drag
@@ -597,7 +670,7 @@ export function setupInteract(ctx) {
     const candidateMeshes = [];
     registeredItems.forEach((item) => {
       item.meshes.forEach((m) => {
-        if (m.visible && m.parent) candidateMeshes.push(m);
+        if (isObjectVisibleInTree(m)) candidateMeshes.push(m);
       });
     });
 
@@ -610,8 +683,14 @@ export function setupInteract(ctx) {
         item.onClick(hit);
         const screenPos = hit.point.clone().project(camera);
         const rect = renderer.domElement.getBoundingClientRect();
-        const tipX = isLocked ? window.innerWidth / 2 : ((screenPos.x + 1) / 2) * rect.width + rect.left;
-        const tipY = isLocked ? window.innerHeight / 2 : ((-screenPos.y + 1) / 2) * rect.height + rect.top;
+        const container = ctx.container || root;
+        const containerRect = container?.getBoundingClientRect ? container.getBoundingClientRect() : rect;
+        const tipX = isLocked
+          ? (containerRect.width || window.innerWidth) / 2
+          : ((screenPos.x + 1) / 2) * rect.width + (rect.left - containerRect.left);
+        const tipY = isLocked
+          ? (containerRect.height || window.innerHeight) / 2
+          : ((-screenPos.y + 1) / 2) * rect.height + (rect.top - containerRect.top);
         showTooltip(tipX, tipY, item.label);
       }
     }
@@ -625,19 +704,29 @@ export function setupInteract(ctx) {
 
   // 11. Disposer
   ctx.addDisposer?.(() => {
+    disposed = true;
+    clearAllTimers();
+    if (activeFlickerUpdater) {
+      const fIdx = ctx.updaters?.indexOf?.(activeFlickerUpdater) ?? -1;
+      if (fIdx !== -1) ctx.updaters.splice(fIdx, 1);
+      activeFlickerUpdater = null;
+      (ctx.emissiveMaterials || []).forEach((item) => {
+        if (item.material && 'emissiveIntensity' in item.material) {
+          item.material.emissiveIntensity = item.baseIntensity;
+        }
+      });
+    }
+    if (activeDogWagUpdater) {
+      const wIdx = ctx.updaters?.indexOf?.(activeDogWagUpdater) ?? -1;
+      if (wIdx !== -1) ctx.updaters.splice(wIdx, 1);
+      activeDogWagUpdater = null;
+    }
     if (typeof window !== 'undefined') {
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
     }
-    if (hoveredMesh && originalMeshMaterial) {
-      if (hoveredMesh.material !== originalMeshMaterial && hoveredMesh.material.isClonedHighlight) {
-        hoveredMesh.material.dispose();
-      }
-      hoveredMesh.material = originalMeshMaterial;
-      hoveredMesh = null;
-      originalMeshMaterial = null;
-    }
+    clearHover();
     activeTooltips.forEach((tip) => {
       if (tip.parentNode) tip.parentNode.removeChild(tip);
     });

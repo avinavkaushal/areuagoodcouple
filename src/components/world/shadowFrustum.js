@@ -6,6 +6,8 @@ const _camRight = new THREE.Vector3();
 const _camUp = new THREE.Vector3();
 const _worldSnapOffset = new THREE.Vector3();
 const _snappedFocus = new THREE.Vector3();
+const _viewFocus = new THREE.Vector3();
+const _origin = new THREE.Vector3(0, 0, 0);
 
 // Frustum configuration:
 // Half-size 15m gives a 30m x 30m box centered on camera focus.
@@ -60,27 +62,21 @@ export function updateShadowFrustum(ctx, force = false) {
   const mapSize = sunLight.shadow.mapSize.x || 2048;
   const worldUnitsPerTexel = (HALF_SIZE * 2.0) / mapSize;
 
-  // 4. Temporary orientation of shadow camera looking at focus
+  // 4. Build an origin-centered light view matrix so focus has a real view-space offset to snap
   const shadowCam = sunLight.shadow.camera;
-  sunLight.target.position.copy(focus);
-  sunLight.position.copy(focus).addScaledVector(_sunDir, 45);
-
-  sunLight.updateMatrixWorld();
-  sunLight.target.updateMatrixWorld();
-
-  shadowCam.position.copy(sunLight.position);
-  shadowCam.lookAt(sunLight.target.position);
+  shadowCam.position.copy(_sunDir).multiplyScalar(45);
+  shadowCam.lookAt(_origin);
   shadowCam.updateMatrixWorld();
   shadowCam.matrixWorldInverse.copy(shadowCam.matrixWorld).invert();
 
-  // 5. Transform focus to shadow camera view space and snap to texel grid
-  const viewFocus = focus.clone().applyMatrix4(shadowCam.matrixWorldInverse);
-  const snappedX = Math.floor(viewFocus.x / worldUnitsPerTexel) * worldUnitsPerTexel;
-  const snappedY = Math.floor(viewFocus.y / worldUnitsPerTexel) * worldUnitsPerTexel;
-  const diffX = snappedX - viewFocus.x;
-  const diffY = snappedY - viewFocus.y;
+  // 5. Transform focus into origin-centered shadow view space and snap (x, y) to texel grid
+  _viewFocus.copy(focus).applyMatrix4(shadowCam.matrixWorldInverse);
+  const snappedX = Math.floor(_viewFocus.x / worldUnitsPerTexel) * worldUnitsPerTexel;
+  const snappedY = Math.floor(_viewFocus.y / worldUnitsPerTexel) * worldUnitsPerTexel;
+  const diffX = snappedX - _viewFocus.x;
+  const diffY = snappedY - _viewFocus.y;
 
-  // 6. Convert (diffX, diffY) snap offset to world coordinates using camera right and up vectors
+  // 6. Convert (diffX, diffY) snap offset to world coordinates using light camera right and up vectors
   _camRight.setFromMatrixColumn(shadowCam.matrixWorld, 0);
   _camUp.setFromMatrixColumn(shadowCam.matrixWorld, 1);
 

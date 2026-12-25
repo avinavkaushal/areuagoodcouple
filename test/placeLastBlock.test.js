@@ -519,9 +519,13 @@ describe('Place Last Block Cutscene Effect', () => {
     const { ctx } = makeCtxWithBoy(root);
     setupCutscene(ctx);
 
+    const updatersBefore = ctx.updaters.length;
     ctx.cutscene.trigger();
     const timersRef = ctx.cutscene.getActiveTimers();
-    assert(timersRef.length > 0, 'timers scheduled on trigger');
+    assert(
+      ctx.updaters.length > updatersBefore || timersRef.length > 0,
+      'cutscene updater or timer scheduled on trigger'
+    );
     advanceUpdaters(ctx, 0.3); // mid-animation
 
     let threw = false;
@@ -532,8 +536,9 @@ describe('Place Last Block Cutscene Effect', () => {
       console.error('Dispose threw:', e);
     }
     assert.strictEqual(threw, false, 'dispose mid-run does not throw');
-    // After dispose, the shared timer array ref should be empty
+    // After dispose, the shared timer array ref should be empty and updaters removed
     assert.strictEqual(timersRef.length, 0, 'no pending timers after dispose');
+    assert.strictEqual(ctx.updaters.length, updatersBefore, 'cutscene updaters removed on dispose');
   });
 
   it('6e. Calling dispose twice is safe (no double-free or throw)', () => {

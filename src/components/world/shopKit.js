@@ -97,6 +97,7 @@ export function createKit(ctx) {
   const geos = new Map();
   const owned = new Set();
   const emissiveSeen = new Set();
+  const emissiveEntries = [];
 
   // Interior reflections for chrome / steel / granite. A private env map is used
   // (not scene.environment) so night-sky reflections can't turn the metal black.
@@ -164,7 +165,9 @@ export function createKit(ctx) {
     const m = mat(color, { emissive: emissiveColor, emissiveIntensity: intensity, ...opts });
     if (!emissiveSeen.has(m)) {
       emissiveSeen.add(m);
-      ctx.emissiveMaterials?.push({ material: m, baseIntensity: intensity });
+      const entry = { material: m, baseIntensity: intensity };
+      emissiveEntries.push(entry);
+      ctx.emissiveMaterials?.push(entry);
     }
     return m;
   }
@@ -179,6 +182,14 @@ export function createKit(ctx) {
   }
 
   function dispose() {
+    if (Array.isArray(ctx.emissiveMaterials) && emissiveEntries.length > 0) {
+      for (let i = 0; i < emissiveEntries.length; i++) {
+        const idx = ctx.emissiveMaterials.indexOf(emissiveEntries[i]);
+        if (idx !== -1) ctx.emissiveMaterials.splice(idx, 1);
+      }
+      emissiveEntries.length = 0;
+    }
+    emissiveSeen.clear();
     mats.forEach((m) => m.dispose());
     geos.forEach((g) => g.dispose());
     owned.forEach((r) => r.dispose?.());

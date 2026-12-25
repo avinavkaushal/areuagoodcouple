@@ -105,7 +105,6 @@ export function setupFreeCam(ctx) {
     keys.run = false;
     keys.rollLeft = false;
     keys.rollRight = false;
-    isLeveling = false;
     velocity.set(0, 0, 0);
   }
 
@@ -136,7 +135,7 @@ export function setupFreeCam(ctx) {
   }
 
   function processPendingMode() {
-    if (!pendingMode) return;
+    if (isDisposing || !pendingMode) return;
     const next = pendingMode;
     pendingMode = null;
 
@@ -354,10 +353,17 @@ export function setupFreeCam(ctx) {
     }
   };
 
+  const onVisibilityChange = () => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      clearKeys();
+      clearDrag();
+    }
+  };
+
   // Persistent global keydown listener (auto-enter & Escape)
   const onGlobalKeyDown = (e) => {
-    // 1. Escape key while flying (or settling)
-    if (e.code === 'Escape' && (active || ctx.mode === 'fly')) {
+    // 1. Escape key while flying (do not re-enter settle while already settling)
+    if (e.code === 'Escape' && (active || ctx.mode === 'fly') && !isSettling) {
       if (e.defaultPrevented || isOverlayOrModalOpen()) return;
       exit({ settle: true });
       e.preventDefault?.();
@@ -404,6 +410,9 @@ export function setupFreeCam(ctx) {
     window.addEventListener('keydown', onKeyDownActive);
     window.addEventListener('keyup', onKeyUpActive);
     window.addEventListener('blur', onBlur);
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
 
     if (renderer?.domElement) {
       renderer.domElement.addEventListener('pointerdown', onPointerDown);
@@ -421,6 +430,9 @@ export function setupFreeCam(ctx) {
     window.removeEventListener('keydown', onKeyDownActive);
     window.removeEventListener('keyup', onKeyUpActive);
     window.removeEventListener('blur', onBlur);
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
 
     if (renderer?.domElement) {
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -494,10 +506,18 @@ export function setupFreeCam(ctx) {
   }
 
   function exit(opts = {}) {
-    if (!active && ctx.mode !== 'settling_to_orbit' && ctx.mode !== 'leveling_for_preset') return;
+    if (!active && !isSettling && !isLeveling && ctx.mode !== 'settling_to_orbit' && ctx.mode !== 'leveling_for_preset') return;
+
+    // Never re-enter settle while already settling or leveling for preset
+    if (opts.settle && (isSettling || (isLeveling && ctx.mode === 'leveling_for_preset'))) {
+      return;
+    }
 
     // 2a. Settle into orbit at current spot over 0.4s
     if (opts.settle && active) {
+      active = false;
+      isLeveling = false;
+      levelOnDone = null;
       detachActiveListeners();
       clearKeys();
       clearDrag();
@@ -515,6 +535,8 @@ export function setupFreeCam(ctx) {
     // Instant exit (settle: false)
     isSettling = false;
     isLeveling = false;
+    settleOpts = null;
+    levelOnDone = null;
     active = false;
     detachActiveListeners();
     clearKeys();
@@ -607,6 +629,8 @@ export function setupFreeCam(ctx) {
       }
       if (isSettling || isLeveling) {
         pendingMode = 'fly';
+        settleOpts = null;
+        levelOnDone = null;
         return;
       }
       enter();
@@ -633,6 +657,8 @@ export function setupFreeCam(ctx) {
       }
       if (isSettling || isLeveling) {
         pendingMode = 'walk';
+        settleOpts = null;
+        levelOnDone = null;
         return;
       }
       if (ctx.mode === 'tween_to_orbit') {
@@ -656,6 +682,8 @@ export function setupFreeCam(ctx) {
       }
       if (isSettling || isLeveling || ctx.mode === 'tween_to_walk') {
         pendingMode = 'orbit';
+        settleOpts = null;
+        levelOnDone = null;
         return;
       }
     }
@@ -680,11 +708,27 @@ export function setupFreeCam(ctx) {
       }
     }
 
-    // Check queued fly mode while walk mode completes tween_to_orbit
-    if (pendingMode === 'fly') {
+    // Check queued mode transitions & clear stale pendingMode on arrival
+    if (pendingMode) {
       const walkMode = ctx.player?.getMode ? ctx.player.getMode() : null;
-      if (walkMode === 'orbit' && !ctx.isWalkMode) {
-        processPendingMode();
+      if (pendingMode === 'walk' && (ctx.mode === 'walk' || walkMode === 'walk')) {
+        pendingMode = null;
+      } else if (pendingMode === 'fly' && active) {
+        pendingMode = null;
+      } else if (
+        !active &&
+        !isSettling &&
+        !isLeveling &&
+        (ctx.mode === 'orbit' || walkMode === 'orbit') &&
+        !ctx.isWalkMode &&
+        walkMode !== 'tween_to_orbit' &&
+        walkMode !== 'tween_to_walk'
+      ) {
+        if (pendingMode === 'orbit') {
+          pendingMode = null;
+        } else {
+          processPendingMode();
+        }
       }
     }
 
@@ -773,6 +817,8 @@ export function setupFreeCam(ctx) {
         levelOnDone = null;
         if (typeof cb === 'function') {
           cb();
+        } else if (ctx.mode === 'leveling_for_preset') {
+          exit({ settle: false });
         }
       }
       return;
@@ -864,6 +910,9 @@ export function setupFreeCam(ctx) {
 
   function dispose() {
     isDisposing = true;
+    pendingMode = null;
+    settleOpts = null;
+    levelOnDone = null;
     exit({ settle: false });
     detachActiveListeners();
     if (typeof window !== 'undefined') {

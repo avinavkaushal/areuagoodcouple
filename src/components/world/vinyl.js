@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { makeBrushedMetalMaps, makeVinylLabelTexture } from './pbrTextures.js';
 
 export function setupVinyl(ctx) {
   const { scene } = ctx;
@@ -23,6 +24,7 @@ export function setupVinyl(ctx) {
   const disposables = [];
   let isPlaying = false;
   let audioEl = null;
+  let audioErrorHandler = null;
 
   const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL)
     ? import.meta.env.BASE_URL.replace(/\/$/, '')
@@ -38,9 +40,11 @@ export function setupVinyl(ctx) {
         audioEl.loop = true;
         const muted = ctx.audio?.isMuted ? ctx.audio.isMuted() : false;
         audioEl.volume = muted ? 0.0 : 0.35;
-        audioEl.addEventListener('error', (err) => {
+        audioErrorHandler = (err) => {
           console.warn('[Vinyl] Error loading /sfx/lofi.mp3:', err);
-        });
+          if (isPlaying) revertPlayingUI();
+        };
+        audioEl.addEventListener('error', audioErrorHandler);
       } catch (e) {
         console.warn('[Vinyl] Audio initialization error:', e);
       }
@@ -55,10 +59,14 @@ export function setupVinyl(ctx) {
   });
   disposables.push(woodBaseMat);
 
+  const brushedPlate = makeBrushedMetalMaps({ size: 256, repeat: [2, 2], strength: 0.65 });
   const topPlateMat = new THREE.MeshStandardMaterial({
     color: 0x242428, // Dark brushed aluminum top faceplate
-    metalness: 0.75,
-    roughness: 0.25
+    metalness: 0.78,
+    roughness: 0.28,
+    normalMap: brushedPlate.normalMap || null,
+    normalScale: new THREE.Vector2(0.35, 0.35),
+    roughnessMap: brushedPlate.roughnessMap || null
   });
   disposables.push(topPlateMat);
 
@@ -76,10 +84,12 @@ export function setupVinyl(ctx) {
   });
   disposables.push(vinylDiscMat);
 
+  const vinylLabelTex = makeVinylLabelTexture(256);
   const labelMat = new THREE.MeshStandardMaterial({
-    color: 0xe11d48, // Crimson-rose album center label
-    metalness: 0.1,
-    roughness: 0.5
+    color: vinylLabelTex ? 0xffffff : 0xe11d48,
+    map: vinylLabelTex || null,
+    metalness: 0.08,
+    roughness: 0.42
   });
   disposables.push(labelMat);
 
@@ -288,6 +298,17 @@ export function setupVinyl(ctx) {
   vinylGroup.add(notesParticles);
 
   // 8. Play / Pause Control Logic
+  function revertPlayingUI() {
+    isPlaying = false;
+    ctx.isVinylPlaying = false;
+    ledMat.color.setHex(0x3f3f46);
+    ledMat.emissive.setHex(0x000000);
+    ledMat.emissiveIntensity = 0.0;
+    if (typeof ctx.updateUiVinyl === 'function') {
+      ctx.updateUiVinyl();
+    }
+  }
+
   function setPlaying(play) {
     isPlaying = Boolean(play);
     ctx.isVinylPlaying = isPlaying;
@@ -304,9 +325,13 @@ export function setupVinyl(ctx) {
       if (audioEl) {
         const muted = ctx.audio?.isMuted ? ctx.audio.isMuted() : false;
         audioEl.volume = muted ? 0.0 : 0.35;
-        audioEl.play().catch((err) => {
-          console.warn('[Vinyl] Autoplay catch:', err);
-        });
+        const playPromise = audioEl.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch((err) => {
+            console.warn('[Vinyl] Autoplay catch:', err);
+            if (isPlaying) revertPlayingUI();
+          });
+        }
       }
       // Note: Toast popup removed per user request
     } else {
@@ -325,6 +350,26 @@ export function setupVinyl(ctx) {
     if (typeof ctx.updateUiVinyl === 'function') {
       ctx.updateUiVinyl();
     }
+  }
+
+  const onVisibilityChange = () => {
+    if (typeof document === 'undefined' || !audioEl || !isPlaying) return;
+    if (document.hidden) {
+      audioEl.pause();
+    } else {
+      const muted = ctx.audio?.isMuted ? ctx.audio.isMuted() : false;
+      audioEl.volume = muted ? 0.0 : 0.35;
+      const playPromise = audioEl.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err) => {
+          console.warn('[Vinyl] Resume playback failed:', err);
+          if (isPlaying) revertPlayingUI();
+        });
+      }
+    }
+  };
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
   }
 
   function toggle() {
@@ -407,10 +452,22 @@ export function setupVinyl(ctx) {
 
   // Cleanup disposer
   ctx.addDisposer?.(() => {
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
     if (audioEl) {
       try {
+        if (audioErrorHandler) {
+          audioEl.removeEventListener('error', audioErrorHandler);
+          audioErrorHandler = null;
+        }
         audioEl.pause();
-        audioEl.src = '';
+        if (typeof audioEl.removeAttribute === 'function') {
+          audioEl.removeAttribute('src');
+        }
+        if (typeof audioEl.load === 'function') {
+          audioEl.load();
+        }
       } catch (e) {
         void e;
       }
